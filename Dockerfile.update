@@ -1,0 +1,8 @@
+# 基于已构建的镜像，仅更新 src 文件夹
+FROM harmful-content-classify:arm64
+
+# 复制更新后的源代码
+COPY src/predictor.py /app/src/predictor.py
+COPY src/main.py /app/src/main.py
+
+ENTRYPOINT ["/app/run.sh"]

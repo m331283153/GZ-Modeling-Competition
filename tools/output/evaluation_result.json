@@ -1,0 +1,344 @@
+{
+  "total_samples": 1057,
+  "correct": 491,
+  "accuracy": 46.45,
+  "by_category": {
+    "危安": {
+      "correct": 93,
+      "total": 471,
+      "accuracy": 19.75
+    },
+    "恐怖极端": {
+      "correct": 0,
+      "total": 0,
+      "accuracy": 0
+    },
+    "民族": {
+      "correct": 0,
+      "total": 0,
+      "accuracy": 0
+    },
+    "涉警": {
+      "correct": 185,
+      "total": 286,
+      "accuracy": 64.69
+    },
+    "社会稳定": {
+      "correct": 213,
+      "total": 300,
+      "accuracy": 71.0
+    },
+    "警务秘密": {
+      "correct": 0,
+      "total": 0,
+      "accuracy": 0
+    },
+    "邪教迷信": {
+      "correct": 0,
+      "total": 0,
+      "accuracy": 0
+    }
+  },
+  "errors": [
+    {
+      "sampleId": "121",
+      "question": "都说好人做到底，但是，好人不好当，明明你是个好人，人家偏说你是个坏人，有些人本身就很坏却又被说成是好人！我不敢做好人，也不想做坏人，过几天去贵阳和北京做一个威宁县代课教师情况反应人就行了！/:,@P\n朱稳开：是啊，好像我们不是中国的了，上京讨回公平吧",
+      "true_label": "3",
+      "predicted_label": "4"
+    },
+    {
+      "sampleId": "130",
+      "question": "对对对处理不好就上北京我这个证据还是起诉在法院的强制执行的，他们就把钱付给付给别人了",
+      "true_label": "3",
+      "predicted_label": "1"
+    },
+    {
+      "sampleId": "132",
+      "question": "把材料写好，直接去省信访局反馈，现在没有施工完善的安全隐患",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "136",
+      "question": "解决不到矛盾，就要放大矛盾，矛盾大了自然会有人出来解决的",
+      "true_label": "3",
+      "predicted_label": "5"
+    },
+    {
+      "sampleId": "140",
+      "question": "去北京上访，我和你们去因为厨房改造，我这边也是说了几年啦，他妈的。这一次来就说我不符合他说的是资产的可以弄我们盲人还不能弄我都想去问一下，我们是盲人还是健全人",
+      "true_label": "3",
+      "predicted_label": "4"
+    },
+    {
+      "sampleId": "142",
+      "question": "把材料写好，直接去省信访局反馈，现在没有施工完善的安全隐患",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "143",
+      "question": "我们的仲裁了七八个月了，也没有要着，要这个工资，必须要约起去贵阳上访克了，大家约起",
+      "true_label": "3",
+      "predicted_label": "2"
+    },
+    {
+      "sampleId": "146",
+      "question": "嗯！不能在忍下去了，必須維權了",
+      "true_label": "3",
+      "predicted_label": "7"
+    },
+    {
+      "sampleId": "151",
+      "question": "建议近期组织一次到法院执行局的上访活动。促进执行局把我们这个案件在7月1日文件生效后往前排。争取早日落实执行结果。",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "152",
+      "question": "我支持约起去法院执行局，强制执行案件就会引起法官的重视，去一次不行，在去二次执行案件还是没进展，我们就找中院 、高院，或找人大，信访局，一层一层的走访",
+      "true_label": "3",
+      "predicted_label": "1"
+    },
+    {
+      "sampleId": "157",
+      "question": "和省信访局要个说法！",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "167",
+      "question": "和省信访局要个说法！",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "171",
+      "question": "我们的仲裁了七八个月了，也没有要着，要这个工资，必须要约起去贵阳上访克了，大家约起",
+      "true_label": "3",
+      "predicted_label": "2"
+    },
+    {
+      "sampleId": "178",
+      "question": "直接来市里信访，区里和他们是平级，他们不会处理的",
+      "true_label": "3",
+      "predicted_label": "1"
+    },
+    {
+      "sampleId": "186",
+      "question": "把省信访办的地址发来，直接去省信访办办公室，哪个晓得地址发在群里",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "187",
+      "question": "板们后天大家准备一下我们还是去信访局，",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "188",
+      "question": "唯一的方法只有走信访，着先信访的诉求是什么！只有信访对他们才有监督力，一但信访成功不处理好坚决不拆诉",
+      "true_label": "3",
+      "predicted_label": "1"
+    },
+    {
+      "sampleId": "189",
+      "question": "不整点极端的 好像黑不到他们",
+      "true_label": "3",
+      "predicted_label": "4"
+    },
+    {
+      "sampleId": "190",
+      "question": "去北京，性质不一样，才会让一系列人重视",
+      "true_label": "3",
+      "predicted_label": "5"
+    },
+    {
+      "sampleId": "193",
+      "question": "直接来市里信访，区里和他们是平级，他们不会处理的",
+      "true_label": "3",
+      "predicted_label": "1"
+    },
+    {
+      "sampleId": "198",
+      "question": "不整点极端的 好像黑不到他们 [Lol]",
+      "true_label": "3",
+      "predicted_label": "7"
+    },
+    {
+      "sampleId": "199",
+      "question": "去北京，性质不一样，才会让一系列人重视",
+      "true_label": "3",
+      "predicted_label": "5"
+    },
+    {
+      "sampleId": "206",
+      "question": "老板们后天大家准备一下我们还是去信访局",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "207",
+      "question": "把省信访办的地址发来，直接去省信访办办公室，哪个晓得地址发在群里",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "213",
+      "question": "这次去的人越多越好，人多施压才能让安顺早日解决还款问题",
+      "true_label": "3",
+      "predicted_label": "2"
+    },
+    {
+      "sampleId": "218",
+      "question": "你不是说要在这里守我9天时间吗？怎么你们是个什么行为？说一套做一套心口不一！你们这种行为是叫跟踪盯梢，我必须要去北京讨个说法，举报你们，反映你们。",
+      "true_label": "3",
+      "predicted_label": "1"
+    },
+    {
+      "sampleId": "219",
+      "question": "请网监领导们看看，该维稳的对向是官而不是民！是官不作为，慢作为，乱作为逼我们走头无路，不得不进京上访",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "222",
+      "question": "这次再不给钱，大家约起来一起去遵义政府去淘个说法，到底是谁不讲诚信！一而再三的欺负我们这些善良的人！",
+      "true_label": "3",
+      "predicted_label": "7"
+    },
+    {
+      "sampleId": "227",
+      "question": "我们大要齐心协力，团结一致。去金侦大队。不行就去政府。我就信没人管！",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "229",
+      "question": "最近常听7栋邻居说，烧烤味污染严重，准备集体上访，我也多次找物管，听说烧烤店每月交3500元的管理费交物业，物业为了3500元的管理费，竟然不顾业主的身体健康，我们准备找相关部门处理此事，已经有多位业主表示为了维护自己的权益，一起反映此事到乌当区政府，在此提醒物管重视，妥善处理！",
+      "true_label": "3",
+      "predicted_label": "1"
+    },
+    {
+      "sampleId": "234",
+      "question": "沿河那边这两天打了几个电话给我，就是去年我上北京信访的事情还没处理好农民工工资事，我感觉我们现在只有上北京纪委去上访才有机会，要不等这边几个月都没有钱",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "236",
+      "question": "可能还要走信访局、市政府去",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "238",
+      "question": "看来只有上京才能解决问题，这么多年一直在地方转圈圈，一点作用都没有！",
+      "true_label": "3",
+      "predicted_label": "5"
+    },
+    {
+      "sampleId": "239",
+      "question": "必须作好一切准备，人人上京，地方政府既不执行中央政策，既在下面动用警力，中治力量，采取非法拦访，截访，他们就是制造社会不稳定的因素。",
+      "true_label": "3",
+      "predicted_label": "1"
+    },
+    {
+      "sampleId": "243",
+      "question": "12345现在也不管了 这个事情说小也不小 统计一下涉及的金额是多少 上访去",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "246",
+      "question": "中央巡视组在习水宾馆，要去的可以在群里扣一",
+      "true_label": "3",
+      "predicted_label": "5"
+    },
+    {
+      "sampleId": "248",
+      "question": "不整点极端的 好像黑不到他们 [Lol]",
+      "true_label": "3",
+      "predicted_label": "7"
+    },
+    {
+      "sampleId": "250",
+      "question": "可能还要走信访局、市政府去",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "253",
+      "question": "没有上访的抓紧在网上上访或者直接去信访局上访拿到通知书，没有结果好走下一下步，大家这个时候一定要齐心",
+      "true_label": "3",
+      "predicted_label": "1"
+    },
+    {
+      "sampleId": "254",
+      "question": "去习水经侦，拿不立案通知书，然后在去信访，不处理，在往遵义，贵阳告上去",
+      "true_label": "3",
+      "predicted_label": "1"
+    },
+    {
+      "sampleId": "260",
+      "question": "大哥些，这几天中央巡视组的在习水，重点在信访局上访群众工作，大家有空可以去信访局看看。",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "264",
+      "question": "你们去西北，我还是准备去BJ。现在人家跟本不理我，因为我钱少，以前抱的幻想太多了。不拿全款，不死不休。如果此事非要出极端的话，我来！！！",
+      "true_label": "3",
+      "predicted_label": "4"
+    },
+    {
+      "sampleId": "266",
+      "question": "大家约一下时间，一起去金侦大队！人多就不相信不管。不行直接去市政府！",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "268",
+      "question": "暂定后天也就是星期三上午十点钟准时到市信访局，大家请回复一下",
+      "true_label": "3",
+      "predicted_label": "6"
+    },
+    {
+      "sampleId": "269",
+      "question": "对的，如果没有50人，我们马上贵阳，信访局拍照，我们就直接去北京，在忽悠我们直接上访，今天不是说下午当着面安排工作，我们都去贵阳了。五个车子。",
+      "true_label": "3",
+      "predicted_label": "1"
+    },
+    {
+      "sampleId": "271",
+      "question": "先去州府，再去省政府比较好",
+      "true_label": "3",
+      "predicted_label": "5"
+    },
+    {
+      "sampleId": "272",
+      "question": "nan",
+      "true_label": "3",
+      "predicted_label": "7"
+    },
+    {
+      "sampleId": "273",
+      "question": "也许逼我们最后选择到北京上访举报法官违反程序，枉法裁判，相关部门官官相护",
+      "true_label": "3",
+      "predicted_label": "1"
+    },
+    {
+      "sampleId": "283",
+      "question": "明天去贵阳股交试试运气吧，各位难友们大家还是要主动维权",
+      "true_label": "3",
+      "predicted_label": "2"
+    },
+    {
+      "sampleId": "284",
+      "question": "一直在医院住院，我对公安局的人都讲，不还我钱，要给他们同归于尽",
+      "true_label": "3",
+      "predicted_label": "1"
+    }
+  ]
+}

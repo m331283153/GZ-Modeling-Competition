@@ -1,0 +1,17 @@
+{
+  "workId": "work-demo",
+  "attemptId": "attempt-demo",
+  "registrationId": "registration-demo",
+  "participantId": "participant-demo",
+  "participantName": "demo-user",
+  "results": [
+    {
+      "sampleId": "sample-001",
+      "answer": "1"
+    },
+    {
+      "sampleId": "sample-002",
+      "answer": "1"
+    }
+  ]
+}

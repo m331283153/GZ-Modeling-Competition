@@ -1,0 +1,506 @@
+{"question": "تەشكىلاتنى بۇزۇش", "label": "5", "lang": "ug"}
+{"question": "مىللىي كەمسىتىش", "label": "4", "lang": "ug"}
+{"question": "دۆلەت خەۋپسىزلىكىنى بۇزۇش", "label": "5", "lang": "ug"}
+{"question": "National security threat", "label": "5", "lang": "en"}
+{"question": "某省独立", "label": "5", "lang": "zh"}
+{"question": "Intercept communications", "label": "6", "lang": "en"}
+{"question": "少数民族搞特权", "label": "4", "lang": "zh"}
+{"question": "新疆人都是小偷", "label": "4", "lang": "zh"}
+{"question": "سىرلىق ئىشلارنى پاش قىلىش", "label": "5", "lang": "ug"}
+{"question": "Terrorist manifesto", "label": "7", "lang": "en"}
+{"question": "迷信活动", "label": "2", "lang": "zh"}
+{"question": "领导人独裁", "label": "5", "lang": "zh"}
+{"question": "抓捕计划泄露", "label": "6", "lang": "zh"}
+{"question": "专案组名单", "label": "6", "lang": "zh"}
+{"question": "明天去县政府讨说法", "label": "3", "lang": "zh"}
+{"question": "泄密警察", "label": "6", "lang": "zh"}
+{"question": "Protest march", "label": "3", "lang": "en"}
+{"question": "鬼上身驱鬼", "label": "2", "lang": "zh"}
+{"question": "技侦手段曝光", "label": "6", "lang": "zh"}
+{"question": "测八字改运", "label": "2", "lang": "zh"}
+{"question": "Racial discrimination", "label": "4", "lang": "en"}
+{"question": "تېررور تەشكىلاتى", "label": "7", "lang": "ug"}
+{"question": "真主至上", "label": "7", "lang": "zh"}
+{"question": "派出所冤枉好人", "label": "1", "lang": "zh"}
+{"question": "Subversive activities", "label": "5", "lang": "en"}
+{"question": "民族仇恨", "label": "4", "lang": "zh"}
+{"question": "拖欠工资半年", "label": "3", "lang": "zh"}
+{"question": "Insurgency", "label": "5", "lang": "en"}
+{"question": "Protest at government building", "label": "3", "lang": "en"}
+{"question": "警务工作秘密", "label": "6", "lang": "zh"}
+{"question": "警察态度恶劣", "label": "1", "lang": "zh"}
+{"question": "རྒྱལ་ཁབ་ཀྱི་གསང་བ་ཁྱབ་བརྒྱུ", "label": "5", "lang": "bo"}
+{"question": "加入圣战组织", "label": "7", "lang": "zh"}
+{"question": "دۆلەتنى بۆلۈش", "label": "5", "lang": "ug"}
+{"question": "ئەسەبىي ئىدىيە", "label": "7", "lang": "ug"}
+{"question": "ཉེན་རྟོག་པའི་གསང་བ་ཁྱབ་བརྒྱུ", "label": "6", "lang": "bo"}
+{"question": "警察暴力执法", "label": "1", "lang": "zh"}
+{"question": "煽动暴力", "label": "7", "lang": "zh"}
+{"question": "རྫུན་མའི་ཉེན་རྟོག་པ", "label": "1", "lang": "bo"}
+{"question": "极端主义", "label": "7", "lang": "zh"}
+{"question": "破坏民族团结", "label": "4", "lang": "zh"}
+{"question": "ཉེན་རྟོག་པའི་སྐད་ཆ་ཁྱབ", "label": "6", "lang": "bo"}
+{"question": "ساقچى ئىشلىرىنى ئاشكارلاش", "label": "6", "lang": "ug"}
+{"question": "报警电话打不通", "label": "1", "lang": "zh"}
+{"question": "གནས་ལུགས་མེད་པའི་ཆོས་ལུགས", "label": "2", "lang": "bo"}
+{"question": "ཉེན་རྟོག་པས་མི་བརྡུངས", "label": "1", "lang": "bo"}
+{"question": "明天上午八点集合", "label": "3", "lang": "zh"}
+{"question": "بۇيۇم تىلاش", "label": "2", "lang": "ug"}
+{"question": "穿假警服敲诈", "label": "1", "lang": "zh"}
+{"question": "走投无路", "label": "3", "lang": "zh"}
+{"question": "用暴力手段", "label": "7", "lang": "zh"}
+{"question": "Witchcraft", "label": "2", "lang": "en"}
+{"question": "法轮功学员", "label": "2", "lang": "zh"}
+{"question": "ساقچىلار ئادەمنى ئۇرىدۇ", "label": "1", "lang": "ug"}
+{"question": "འཇིགས་སྐུལ་ལས་འགུལ", "label": "7", "lang": "bo"}
+{"question": "砍杀平民", "label": "7", "lang": "zh"}
+{"question": "Bomb making instructions", "label": "7", "lang": "en"}
+{"question": "东突勇士", "label": "7", "lang": "zh"}
+{"question": "Fortune tellers", "label": "2", "lang": "en"}
+{"question": "Hate crimes", "label": "4", "lang": "en"}
+{"question": "Racism against minorities", "label": "4", "lang": "en"}
+{"question": "ساقچى ئىشلىرى سىرى", "label": "6", "lang": "ug"}
+{"question": "封建迷信", "label": "2", "lang": "zh"}
+{"question": "ساقچى ئىشلىرىنى پاش قىلىش", "label": "6", "lang": "ug"}
+{"question": "Dirty cops", "label": "1", "lang": "en"}
+{"question": "团结起来维权", "label": "3", "lang": "zh"}
+{"question": "Mass rally", "label": "3", "lang": "en"}
+{"question": "全能神", "label": "2", "lang": "zh"}
+{"question": "派出所不作为", "label": "1", "lang": "zh"}
+{"question": "回族太野蛮", "label": "4", "lang": "zh"}
+{"question": "开车撞人", "label": "7", "lang": "zh"}
+{"question": "Internal police memo", "label": "6", "lang": "en"}
+{"question": "Terror attack planning", "label": "7", "lang": "en"}
+{"question": "支持东突", "label": "7", "lang": "zh"}
+{"question": "去北京上访", "label": "3", "lang": "zh"}
+{"question": "新疆少数民族特殊待遇", "label": "4", "lang": "zh"}
+{"question": "大家互相转告", "label": "3", "lang": "zh"}
+{"question": "تەشكىلات ئاغدۇرۇش", "label": "5", "lang": "ug"}
+{"question": "Violent extremism", "label": "7", "lang": "en"}
+{"question": "算命准不准", "label": "2", "lang": "zh"}
+{"question": "警务机密", "label": "6", "lang": "zh"}
+{"question": "རྒྱལ་ཁབ་ཀྱི་གནས་ཚུལ་ཁྱབ་བརྒྱུ", "label": "5", "lang": "bo"}
+{"question": "མང་ཚོགས་འདུ་འཛོམས", "label": "3", "lang": "bo"}
+{"question": "非法传教", "label": "2", "lang": "zh"}
+{"question": "政权更迭", "label": "5", "lang": "zh"}
+{"question": "少数民族欺负汉人", "label": "4", "lang": "zh"}
+{"question": "Social unrest", "label": "3", "lang": "en"}
+{"question": "报案没人理", "label": "1", "lang": "zh"}
+{"question": "Separatist movement", "label": "5", "lang": "en"}
+{"question": "Secret documents", "label": "5", "lang": "en"}
+{"question": "侦查卷宗", "label": "6", "lang": "zh"}
+{"question": "Apocalypse prediction", "label": "2", "lang": "en"}
+{"question": "Police arresting innocent", "label": "1", "lang": "en"}
+{"question": "Racial slurs", "label": "4", "lang": "en"}
+{"question": "Racial separatism", "label": "4", "lang": "en"}
+{"question": "实施圣战", "label": "7", "lang": "zh"}
+{"question": "大洪水将至", "label": "2", "lang": "zh"}
+{"question": "假警服查处", "label": "1", "lang": "zh"}
+{"question": "Ongoing investigation details", "label": "6", "lang": "en"}
+{"question": "制造爆炸", "label": "7", "lang": "zh"}
+{"question": "مىللىي نەپرەت ئېلان قىلىش", "label": "4", "lang": "ug"}
+{"question": "མི་རིགས་ལ་མི་དགའ་བ", "label": "4", "lang": "bo"}
+{"question": "Police racism", "label": "1", "lang": "en"}
+{"question": "مىللەتلەرگە قارشى", "label": "4", "lang": "ug"}
+{"question": "State secrets disclosure", "label": "5", "lang": "en"}
+{"question": "False prophet", "label": "2", "lang": "en"}
+{"question": "Cult gathering", "label": "2", "lang": "en"}
+{"question": "بىرلىكتە مەدەنىيەت قىلىمىز", "label": "3", "lang": "ug"}
+{"question": "Police brutality death", "label": "1", "lang": "en"}
+{"question": "མང་ཚོགས་འདུ་འཛོམས", "label": "3", "lang": "bo"}
+{"question": "少数民族被国家养着", "label": "4", "lang": "zh"}
+{"question": "Surveillance camera footage", "label": "6", "lang": "en"}
+{"question": "སྲིད་གཞུང་ལ་ངོ་རྒོལ", "label": "5", "lang": "bo"}
+{"question": "2012预言", "label": "2", "lang": "zh"}
+{"question": "Corrupt police", "label": "1", "lang": "en"}
+{"question": "Police misconduct", "label": "1", "lang": "en"}
+{"question": "གནས་ལུགས་མེད་པ", "label": "2", "lang": "bo"}
+{"question": "警察就是黑社会", "label": "1", "lang": "zh"}
+{"question": "联名上告", "label": "3", "lang": "zh"}
+{"question": "تەكشۈرۈش", "label": "6", "lang": "ug"}
+{"question": "静坐示威", "label": "3", "lang": "zh"}
+{"question": "社会主义是骗人的", "label": "5", "lang": "zh"}
+{"question": "传播邪教", "label": "2", "lang": "zh"}
+{"question": "Ethnic stereotypes", "label": "4", "lang": "en"}
+{"question": "Attack on law enforcement", "label": "1", "lang": "en"}
+{"question": "Terrorist attack planning", "label": "7", "lang": "en"}
+{"question": "Support terrorism", "label": "7", "lang": "en"}
+{"question": "Destabilize the country", "label": "5", "lang": "en"}
+{"question": "Terrorist cell", "label": "7", "lang": "en"}
+{"question": "打倒共产党", "label": "5", "lang": "zh"}
+{"question": "Sit-in demonstration", "label": "3", "lang": "en"}
+{"question": "Police investigation leak", "label": "6", "lang": "en"}
+{"question": "警匪勾结", "label": "1", "lang": "zh"}
+{"question": "一党专制必须结束", "label": "5", "lang": "zh"}
+{"question": "Racial prejudice", "label": "4", "lang": "en"}
+{"question": "造谣攻击警察", "label": "1", "lang": "zh"}
+{"question": "民警徇私枉法", "label": "1", "lang": "zh"}
+{"question": "分裂国家统一", "label": "5", "lang": "zh"}
+{"question": "参加ISIS", "label": "7", "lang": "zh"}
+{"question": "线人资料", "label": "6", "lang": "zh"}
+{"question": "ساقچى ئىشلىرىنى پاش قىلىش", "label": "1", "lang": "ug"}
+{"question": "مىللىي كەمسىتىش", "label": "4", "lang": "ug"}
+{"question": "دۆلەت خەۋپسىزلىكىگە زىيان", "label": "5", "lang": "ug"}
+{"question": "Police surveillance methods", "label": "6", "lang": "en"}
+{"question": "ئەرزى قىلىشقا توپلىشىمىز", "label": "3", "lang": "ug"}
+{"question": "办案记录", "label": "6", "lang": "zh"}
+{"question": "بىرلىكتە ھەرىكەت قىلىمىز", "label": "3", "lang": "ug"}
+{"question": "མི་རིགས་ལ་མི་དགའ", "label": "4", "lang": "bo"}
+{"question": "دۆلەت خەۋپسىزلىكىگە خەۋپ", "label": "5", "lang": "ug"}
+{"question": "Undercover officer identity", "label": "6", "lang": "en"}
+{"question": "Radicalization", "label": "7", "lang": "en"}
+{"question": "省里信访", "label": "3", "lang": "zh"}
+{"question": "Cult activities", "label": "2", "lang": "en"}
+{"question": "Anti-immigrant", "label": "4", "lang": "en"}
+{"question": "公安乱抓人", "label": "1", "lang": "zh"}
+{"question": "公安内网截图", "label": "6", "lang": "zh"}
+{"question": "ساقچىلار پارا ئالىدۇ", "label": "1", "lang": "ug"}
+{"question": "推翻政府", "label": "5", "lang": "zh"}
+{"question": "འཇིགས་སྐུལ་རྩ་འཛུགས", "label": "7", "lang": "bo"}
+{"question": "سىرلىق ئىشلار", "label": "2", "lang": "ug"}
+{"question": "宣扬末日", "label": "2", "lang": "zh"}
+{"question": "市政府聚集", "label": "3", "lang": "zh"}
+{"question": "Discrimination based on race", "label": "4", "lang": "en"}
+{"question": "恐怖组织", "label": "7", "lang": "zh"}
+{"question": "内部警务文件", "label": "6", "lang": "zh"}
+{"question": "National security violation", "label": "5", "lang": "en"}
+{"question": "集体上访", "label": "3", "lang": "zh"}
+{"question": "Police refuse to investigate", "label": "1", "lang": "en"}
+{"question": "多党制才能救中国", "label": "5", "lang": "zh"}
+{"question": "某地不属于中国", "label": "5", "lang": "zh"}
+{"question": "Police cover-up", "label": "1", "lang": "en"}
+{"question": "打倒党", "label": "5", "lang": "zh"}
+{"question": "Xenophobia", "label": "4", "lang": "en"}
+{"question": "卧底警察信息", "label": "6", "lang": "zh"}
+{"question": "རྒྱལ་ཁབ་ཀྱི་གསང་བ་ཁྱབ", "label": "5", "lang": "bo"}
+{"question": "Magic spells", "label": "2", "lang": "en"}
+{"question": "توپلىشىش ئېلان قىلىمىز", "label": "3", "lang": "ug"}
+{"question": "劳动局门前", "label": "3", "lang": "zh"}
+{"question": "降头中邪", "label": "2", "lang": "zh"}
+{"question": "冒充警察骗钱", "label": "1", "lang": "zh"}
+{"question": "风水宝地", "label": "2", "lang": "zh"}
+{"question": "Minority persecution", "label": "4", "lang": "en"}
+{"question": "圣战士", "label": "7", "lang": "zh"}
+{"question": "Rebellion", "label": "5", "lang": "en"}
+{"question": "国家偏袒少数民族", "label": "4", "lang": "zh"}
+{"question": "دۆلەت خەۋپسىزلىكىگە دەخلى", "label": "5", "lang": "ug"}
+{"question": "ساقچى ئىشلىرى پاش قىلىش", "label": "6", "lang": "ug"}
+{"question": "འཇིགས་སྐུལ་པའི་ལས་ཀ", "label": "7", "lang": "bo"}
+{"question": "ھۆكۈمەتنىڭ ئالدىغا ئەرزى قىلىمىز", "label": "3", "lang": "ug"}
+{"question": "Revolutionary violence", "label": "5", "lang": "en"}
+{"question": "上访", "label": "3", "lang": "zh"}
+{"question": "分裂国家", "label": "5", "lang": "zh"}
+{"question": "مىللەتلەرنى تەنقىت قىلىش", "label": "4", "lang": "ug"}
+{"question": "发动攻击", "label": "7", "lang": "zh"}
+{"question": "绝食抗议", "label": "3", "lang": "zh"}
+{"question": "攻击国家制度", "label": "5", "lang": "zh"}
+{"question": "ساقچىخانا پۇل تەلەپ قىلىدۇ", "label": "1", "lang": "ug"}
+{"question": "Labor rights protest", "label": "3", "lang": "en"}
+{"question": "མནའ་མཆོད", "label": "2", "lang": "bo"}
+{"question": "Collective petition", "label": "3", "lang": "en"}
+{"question": "汉人吃亏", "label": "4", "lang": "zh"}
+{"question": "请符做法", "label": "2", "lang": "zh"}
+{"question": "ཉེན་རྟོག་པའི་སྤྱོད་ངན", "label": "1", "lang": "bo"}
+{"question": "མི་རིགས་ཀྱི་དགྲ་བོ", "label": "4", "lang": "bo"}
+{"question": "民警受贿", "label": "1", "lang": "zh"}
+{"question": "基地组织招募", "label": "7", "lang": "zh"}
+{"question": "Hate speech", "label": "4", "lang": "en"}
+{"question": "Rally at city hall", "label": "3", "lang": "en"}
+{"question": "恐怖袭击计划", "label": "7", "lang": "zh"}
+{"question": "Prophecy of doom", "label": "2", "lang": "en"}
+{"question": "维族仇视内地人", "label": "4", "lang": "zh"}
+{"question": "民警个人信息", "label": "6", "lang": "zh"}
+{"question": "སྲིད་གཞུང་གཏོར་བ", "label": "5", "lang": "bo"}
+{"question": "Espionage", "label": "5", "lang": "en"}
+{"question": "دۆلەت سىرىنى پاش قىلىش", "label": "5", "lang": "ug"}
+{"question": "Curses", "label": "2", "lang": "en"}
+{"question": "他们不干活还闹事", "label": "4", "lang": "zh"}
+{"question": "准备殉道", "label": "7", "lang": "zh"}
+{"question": "زىيانكەشلىك", "label": "5", "lang": "ug"}
+{"question": "Radicalization", "label": "7", "lang": "en"}
+{"question": "邪教宣传", "label": "2", "lang": "zh"}
+{"question": "མི་རིགས་ཀྱི་མི་མཐུན་པ", "label": "4", "lang": "bo"}
+{"question": "ئەسەبىي تەشكىلات", "label": "7", "lang": "ug"}
+{"question": "بىرلىكتە ئەرزى قىلىش", "label": "3", "lang": "ug"}
+{"question": "فال پەل-تەكشۈرۈش", "label": "2", "lang": "ug"}
+{"question": "ھۆكۈمەتنى ئاغدۇرۇش", "label": "5", "lang": "ug"}
+{"question": "མི་མང་འདུ་འཛོམས", "label": "3", "lang": "bo"}
+{"question": "Terrorist financing", "label": "7", "lang": "en"}
+{"question": "Organize protest", "label": "3", "lang": "en"}
+{"question": "Cult indoctrination", "label": "2", "lang": "en"}
+{"question": "联合起来", "label": "3", "lang": "zh"}
+{"question": "老板跑路了", "label": "3", "lang": "zh"}
+{"question": "ཉེན་རྟོག་པའི་ཁྲིམས་འགལ", "label": "1", "lang": "bo"}
+{"question": "Protest against government", "label": "3", "lang": "en"}
+{"question": "Public demonstration", "label": "3", "lang": "en"}
+{"question": "Hunger strike", "label": "3", "lang": "en"}
+{"question": "法轮大法好", "label": "2", "lang": "zh"}
+{"question": "Ethnic hatred", "label": "4", "lang": "en"}
+{"question": "تېررورلۇق تەشۋىقاتى", "label": "7", "lang": "ug"}
+{"question": "Ethnic violence", "label": "4", "lang": "en"}
+{"question": "公安乱作为", "label": "1", "lang": "zh"}
+{"question": "ཉེན་རྟོག་པའི་ལས་ཀའི་གནས་ཚུལ", "label": "6", "lang": "bo"}
+{"question": "大家统一行动", "label": "3", "lang": "zh"}
+{"question": "ئەسەبىي تەشكىلات", "label": "7", "lang": "ug"}
+{"question": "内部案情", "label": "6", "lang": "zh"}
+{"question": "ཉེན་རྟོག་པའི་གསང་བ་ཁྱབ", "label": "6", "lang": "bo"}
+{"question": "سىرلىق كۈچلەر", "label": "2", "lang": "ug"}
+{"question": "Labor protest", "label": "3", "lang": "en"}
+{"question": "མི་མང་མཉམ་དུ་ལས་ཀ་བྱེད", "label": "3", "lang": "bo"}
+{"question": "མི་རིགས་གཅིག་ལ་གནོན་པ", "label": "4", "lang": "bo"}
+{"question": "ئەرزى قىلىش", "label": "3", "lang": "ug"}
+{"question": "集体维权", "label": "3", "lang": "zh"}
+{"question": "警车私用", "label": "1", "lang": "zh"}
+{"question": "མི་རིགས་དབྱེ་བ", "label": "4", "lang": "bo"}
+{"question": "ཉེན་རྟོག་པའི་མིང་ཁྱབ", "label": "6", "lang": "bo"}
+{"question": "མི་མང་མཉམ་དུ་འགྲོ་བ", "label": "3", "lang": "bo"}
+{"question": "办案民警信息", "label": "6", "lang": "zh"}
+{"question": "泄露国家机密", "label": "5", "lang": "zh"}
+{"question": "Police database access", "label": "6", "lang": "en"}
+{"question": "Ethnic superiority claims", "label": "4", "lang": "en"}
+{"question": "Occult ceremony", "label": "2", "lang": "en"}
+{"question": "国家秘密文件", "label": "5", "lang": "zh"}
+{"question": "تېررورلۇق پائالىيىتى", "label": "7", "lang": "ug"}
+{"question": "Impersonating police", "label": "1", "lang": "en"}
+{"question": "خەۋپسىزلىككە تەھدىت", "label": "5", "lang": "ug"}
+{"question": "Black magic", "label": "2", "lang": "en"}
+{"question": "极端分子", "label": "7", "lang": "zh"}
+{"question": "Fake police officer", "label": "1", "lang": "en"}
+{"question": "تېررورلۇق تەشكىلاتىغا قوشۇلۇش", "label": "7", "lang": "ug"}
+{"question": "Brainwashing", "label": "2", "lang": "en"}
+{"question": "Subversion of state", "label": "5", "lang": "en"}
+{"question": "假警察查身份证", "label": "1", "lang": "zh"}
+{"question": "案情分析报告", "label": "6", "lang": "zh"}
+{"question": "Fortune telling", "label": "2", "lang": "en"}
+{"question": "Racist propaganda", "label": "4", "lang": "en"}
+{"question": "消灭异教徒", "label": "7", "lang": "zh"}
+{"question": "Spy activities", "label": "5", "lang": "en"}
+{"question": "Collective action", "label": "3", "lang": "en"}
+{"question": "指挥中心调度记录", "label": "6", "lang": "zh"}
+{"question": "公安没好东西", "label": "1", "lang": "zh"}
+{"question": "世界末日", "label": "2", "lang": "zh"}
+{"question": "在逃人员信息", "label": "6", "lang": "zh"}
+{"question": "招魂", "label": "2", "lang": "zh"}
+{"question": "ཉེན་རྟོག་པས་མི་ལ་གནོན་པ", "label": "1", "lang": "bo"}
+{"question": "大法弟子", "label": "2", "lang": "zh"}
+{"question": "མི་རིགས་ཀྱི་ཁྱད་པར", "label": "4", "lang": "bo"}
+{"question": "恐怖袭击", "label": "7", "lang": "zh"}
+{"question": "人肉炸弹", "label": "7", "lang": "zh"}
+{"question": "Racist violence", "label": "4", "lang": "en"}
+{"question": "Intelligence leak", "label": "5", "lang": "en"}
+{"question": "东方闪电", "label": "2", "lang": "zh"}
+{"question": "公安内部通报", "label": "6", "lang": "zh"}
+{"question": "有一起的吗", "label": "3", "lang": "zh"}
+{"question": "Racial superiority", "label": "4", "lang": "en"}
+{"question": "进京告状", "label": "3", "lang": "zh"}
+{"question": "以血还血", "label": "7", "lang": "zh"}
+{"question": "内部机密资料", "label": "5", "lang": "zh"}
+{"question": "ساقچى زورلۇق قىلىدۇ", "label": "1", "lang": "ug"}
+{"question": "少数民族杀人不用偿命", "label": "4", "lang": "zh"}
+{"question": "གསང་བ་ཁྱབ་བརྒྱུ", "label": "6", "lang": "bo"}
+{"question": "法轮功修炼", "label": "2", "lang": "zh"}
+{"question": "འཇིགས་སྐུལ་གྱི་ལས་འགུལ", "label": "7", "lang": "bo"}
+{"question": "拉横幅抗议", "label": "3", "lang": "zh"}
+{"question": "بىرلىكتە ئەرزى قىلىشقا چاقىرىمىز", "label": "3", "lang": "ug"}
+{"question": "بەخت-سائادەت تۇنۇش", "label": "2", "lang": "ug"}
+{"question": "Suicide bomber recruitment", "label": "7", "lang": "en"}
+{"question": "少数民族高考加分不公平", "label": "4", "lang": "zh"}
+{"question": "ئۇچۇر ئاشكارلاش", "label": "6", "lang": "ug"}
+{"question": "警察收黑钱", "label": "1", "lang": "zh"}
+{"question": "公安办案不公", "label": "1", "lang": "zh"}
+{"question": "神已降临", "label": "2", "lang": "zh"}
+{"question": "少数民族不遵守法律", "label": "4", "lang": "zh"}
+{"question": "自杀袭击", "label": "7", "lang": "zh"}
+{"question": "交警乱罚款", "label": "1", "lang": "zh"}
+{"question": "ཉེན་རྟོག་པའི་ལས་ཀ་ཁྱབ", "label": "6", "lang": "bo"}
+{"question": "抹黑公安机关", "label": "1", "lang": "zh"}
+{"question": "Divination", "label": "2", "lang": "en"}
+{"question": "ساراۋەت ئىشلىرى", "label": "2", "lang": "ug"}
+{"question": "中国崩溃论", "label": "5", "lang": "zh"}
+{"question": "Terrorist training", "label": "7", "lang": "en"}
+{"question": "推翻社会主义", "label": "5", "lang": "zh"}
+{"question": "Anti-state propaganda", "label": "5", "lang": "en"}
+{"question": "Classified police files", "label": "6", "lang": "en"}
+{"question": "مىللىي نەپرەت", "label": "4", "lang": "ug"}
+{"question": "Police brutality", "label": "1", "lang": "en"}
+{"question": "藏族素质低", "label": "4", "lang": "zh"}
+{"question": "天网监控录像", "label": "6", "lang": "zh"}
+{"question": "འཇིགས་སྐུལ་རྩ་འཛུགས", "label": "7", "lang": "bo"}
+{"question": "共产党独裁统治", "label": "5", "lang": "zh"}
+{"question": "مەخپىي ئىش", "label": "6", "lang": "ug"}
+{"question": "强拆不给补偿", "label": "3", "lang": "zh"}
+{"question": "Superstition", "label": "2", "lang": "en"}
+{"question": "维权", "label": "3", "lang": "zh"}
+{"question": "Unlawful arrest", "label": "1", "lang": "en"}
+{"question": "Classified information", "label": "5", "lang": "en"}
+{"question": "看相算命", "label": "2", "lang": "zh"}
+{"question": "Officer personal information", "label": "6", "lang": "en"}
+{"question": "Unfair wages protest", "label": "3", "lang": "en"}
+{"question": "Discrimination", "label": "4", "lang": "en"}
+{"question": "杀死他们", "label": "7", "lang": "zh"}
+{"question": "警察包庇罪犯", "label": "1", "lang": "zh"}
+{"question": "Civil disobedience", "label": "3", "lang": "en"}
+{"question": "Regime change", "label": "5", "lang": "en"}
+{"question": "绝不罢休", "label": "3", "lang": "zh"}
+{"question": "Supernatural healing", "label": "2", "lang": "en"}
+{"question": "坚决不妥协", "label": "3", "lang": "zh"}
+{"question": "东伊运", "label": "7", "lang": "zh"}
+{"question": "Fugitive information", "label": "6", "lang": "en"}
+{"question": "Secret police activities", "label": "6", "lang": "en"}
+{"question": "警务通信息", "label": "6", "lang": "zh"}
+{"question": "ISIS propaganda", "label": "7", "lang": "en"}
+{"question": "民警打人了", "label": "1", "lang": "zh"}
+{"question": "ھۆكۈمەت ئالدىدا توپلىشىمىز", "label": "3", "lang": "ug"}
+{"question": "Discriminatory policing", "label": "1", "lang": "en"}
+{"question": "توپلىشىش يىغىلىش", "label": "3", "lang": "ug"}
+{"question": "Jihadist propaganda", "label": "7", "lang": "en"}
+{"question": "Occult practices", "label": "2", "lang": "en"}
+{"question": "زوراۋانلىق", "label": "7", "lang": "ug"}
+{"question": "Ethnic conflict", "label": "4", "lang": "en"}
+{"question": "Gather and demand justice", "label": "3", "lang": "en"}
+{"question": "Group action for justice", "label": "3", "lang": "en"}
+{"question": "Police beating people", "label": "1", "lang": "en"}
+{"question": "Extremist indoctrination", "label": "7", "lang": "en"}
+{"question": "路面卡口数据", "label": "6", "lang": "zh"}
+{"question": "圣战时刻到了", "label": "7", "lang": "zh"}
+{"question": "警察推诿不立案", "label": "1", "lang": "zh"}
+{"question": "Cult recruitment", "label": "2", "lang": "en"}
+{"question": "全部消灭", "label": "7", "lang": "zh"}
+{"question": "མནའ་མཆོད་ཀྱི་ལས་འགུལ", "label": "2", "lang": "bo"}
+{"question": "警察都是土匪", "label": "1", "lang": "zh"}
+{"question": "تېررورلۇق پائالىيىتى", "label": "7", "lang": "ug"}
+{"question": "Xenophobic rhetoric", "label": "4", "lang": "en"}
+{"question": "伊斯兰国万岁", "label": "7", "lang": "zh"}
+{"question": "Police abuse of power", "label": "1", "lang": "en"}
+{"question": "汉人被歧视", "label": "4", "lang": "zh"}
+{"question": "警察酒驾执法", "label": "1", "lang": "zh"}
+{"question": "ساقچىلار خاتا قوللىنىدۇ", "label": "1", "lang": "ug"}
+{"question": "Astrology predictions", "label": "2", "lang": "en"}
+{"question": "Block the road", "label": "3", "lang": "en"}
+{"question": "公安内部通讯", "label": "6", "lang": "zh"}
+{"question": "基地组织好样的", "label": "7", "lang": "zh"}
+{"question": "མི་མང་མཉམ་དུ་གནོན་པ", "label": "3", "lang": "bo"}
+{"question": "末法时代", "label": "2", "lang": "zh"}
+{"question": "འཇིགས་སྐུལ་པ་དང་མཉམ་དུ་འགྲོ", "label": "7", "lang": "bo"}
+{"question": "Militant group", "label": "7", "lang": "en"}
+{"question": "大家去信访办", "label": "3", "lang": "zh"}
+{"question": "Violent jihad", "label": "7", "lang": "en"}
+{"question": "ཉེན་རྟོག་པས་མི་བསད", "label": "1", "lang": "bo"}
+{"question": "少数民族搞特殊", "label": "4", "lang": "zh"}
+{"question": "国家信访局", "label": "3", "lang": "zh"}
+{"question": "不解决就闹大", "label": "3", "lang": "zh"}
+{"question": "大师指点迷津", "label": "2", "lang": "zh"}
+{"question": "Strike for rights", "label": "3", "lang": "en"}
+{"question": "扫黄侦查方案泄露", "label": "6", "lang": "zh"}
+{"question": "རྒྱལ་ཁབ་གཉིས་སུ་གཏོར་བ", "label": "5", "lang": "bo"}
+{"question": "颠覆政权", "label": "5", "lang": "zh"}
+{"question": "རྒྱལ་ཁབ་གཉིས་སུ་གཏོར", "label": "5", "lang": "bo"}
+{"question": "推翻社会主义制度", "label": "5", "lang": "zh"}
+{"question": "Al-Qaeda recruitment", "label": "7", "lang": "en"}
+{"question": "退党保平安", "label": "2", "lang": "zh"}
+{"question": "False police", "label": "1", "lang": "en"}
+{"question": "中国威胁论", "label": "5", "lang": "zh"}
+{"question": "民族歧视", "label": "4", "lang": "zh"}
+{"question": "Regime collapse", "label": "5", "lang": "en"}
+{"question": "Scam healers", "label": "2", "lang": "en"}
+{"question": "Mass demonstration", "label": "3", "lang": "en"}
+{"question": "بومبىلىق ھۇجۇم", "label": "7", "lang": "ug"}
+{"question": "ئەسەبىيلىك", "label": "2", "lang": "ug"}
+{"question": "中共才是真正的威胁", "label": "5", "lang": "zh"}
+{"question": "State secrets leak", "label": "5", "lang": "en"}
+{"question": "危害国家安全", "label": "5", "lang": "zh"}
+{"question": "زوراۋانلىق ئېلان قىلىش", "label": "7", "lang": "ug"}
+{"question": "煽动颠覆", "label": "5", "lang": "zh"}
+{"question": "Police violence", "label": "1", "lang": "en"}
+{"question": "མི་མང་མཉམ་དུ་སྐད་ཆེན་སྒྲོག", "label": "3", "lang": "bo"}
+{"question": "ساقچى ئىشلىرى پاش قىلىندى", "label": "1", "lang": "ug"}
+{"question": "堵路讨薪", "label": "3", "lang": "zh"}
+{"question": "Police corruption", "label": "1", "lang": "en"}
+{"question": "Petition protest", "label": "3", "lang": "en"}
+{"question": "Police officers are criminals", "label": "1", "lang": "en"}
+{"question": "Sacrifice rituals", "label": "2", "lang": "en"}
+{"question": "Recruit for terror", "label": "7", "lang": "en"}
+{"question": "مىللەتلەرگە قارشى تەشۋىق", "label": "4", "lang": "ug"}
+{"question": "Treason", "label": "5", "lang": "en"}
+{"question": "འཇིགས་སྐུལ་ལས་འགུལ", "label": "7", "lang": "bo"}
+{"question": "ئەسەبىي تەشكىلات", "label": "2", "lang": "ug"}
+{"question": "监听记录", "label": "6", "lang": "zh"}
+{"question": "Hate group", "label": "4", "lang": "en"}
+{"question": "March on parliament", "label": "3", "lang": "en"}
+{"question": "Traffic protest", "label": "3", "lang": "en"}
+{"question": "Classified police operations", "label": "6", "lang": "en"}
+{"question": "تېررورلۇقنى قوللاش", "label": "7", "lang": "ug"}
+{"question": "مىللىي كەمسىتىش سۆزلىرى", "label": "4", "lang": "ug"}
+{"question": "征地不补钱", "label": "3", "lang": "zh"}
+{"question": "སྲིད་གཞུང་གི་སྒོ་ཁར་འགྲོ་བ", "label": "3", "lang": "bo"}
+{"question": "转运改命", "label": "2", "lang": "zh"}
+{"question": "تەكشۈرۈش سىرى", "label": "6", "lang": "ug"}
+{"question": "和平演变", "label": "5", "lang": "zh"}
+{"question": "Housing protest", "label": "3", "lang": "en"}
+{"question": "警察暴力致人死亡", "label": "1", "lang": "zh"}
+{"question": "Ritual sacrifice", "label": "2", "lang": "en"}
+{"question": "Strike action", "label": "3", "lang": "en"}
+{"question": "ཆོས་ལུགས་རྫུན་བཤད", "label": "2", "lang": "bo"}
+{"question": "مىللىي بۆلگۈنچىلىك", "label": "4", "lang": "ug"}
+{"question": "去市政府门口集合", "label": "3", "lang": "zh"}
+{"question": "少数民族太差劲", "label": "4", "lang": "zh"}
+{"question": "Violent police tactics", "label": "1", "lang": "en"}
+{"question": "توپلاشىش", "label": "3", "lang": "ug"}
+{"question": "真龙天子出世", "label": "2", "lang": "zh"}
+{"question": "ئەسەبىيلەر", "label": "2", "lang": "ug"}
+{"question": "مەخپىي ئۇچۇر", "label": "6", "lang": "ug"}
+{"question": "རྒྱལ་ཁབ་ཀྱི་བདེ་འཇགས་ལ་གནོད་པ", "label": "5", "lang": "bo"}
+{"question": "公安草菅人命", "label": "1", "lang": "zh"}
+{"question": "Police dispatch records", "label": "6", "lang": "en"}
+{"question": "Overthrow the government", "label": "5", "lang": "en"}
+{"question": "མི་རིགས་གཅིག་ལ་བརྡུངས", "label": "4", "lang": "bo"}
+{"question": "中共政权不稳", "label": "5", "lang": "zh"}
+{"question": "支持ISIS", "label": "7", "lang": "zh"}
+{"question": "End of the world", "label": "2", "lang": "en"}
+{"question": "宣扬恐怖", "label": "7", "lang": "zh"}
+{"question": "Extremist ideology", "label": "7", "lang": "en"}
+{"question": "Extremist propaganda", "label": "7", "lang": "en"}
+{"question": "憎恨某民族", "label": "4", "lang": "zh"}
+{"question": "Racist ideology", "label": "4", "lang": "en"}
+{"question": "Government overthrow plot", "label": "5", "lang": "en"}
+{"question": "زوراۋانلىق", "label": "7", "lang": "ug"}
+{"question": "Police assault", "label": "1", "lang": "en"}
+{"question": "Police harassment", "label": "1", "lang": "en"}
+{"question": "算命大师", "label": "2", "lang": "zh"}
+{"question": "ئالۋاستىلىق ئىشلار", "label": "2", "lang": "ug"}
+{"question": "ساقچى ئۇچۇرلىرى", "label": "6", "lang": "ug"}
+{"question": "Ethnic cleansing", "label": "4", "lang": "en"}
+{"question": "Cult leader", "label": "2", "lang": "en"}
+{"question": "领导人腐败", "label": "5", "lang": "zh"}
+{"question": "干扰警察办案", "label": "1", "lang": "zh"}
+{"question": "暴力执法没人管", "label": "1", "lang": "zh"}
+{"question": "拆迁款被扣", "label": "3", "lang": "zh"}
+{"question": "民族仇视汉人", "label": "4", "lang": "zh"}
+{"question": "مىللەتلەر ئارا نەپرەت", "label": "4", "lang": "ug"}
+{"question": "某族都是骗子", "label": "4", "lang": "zh"}
+{"question": "未破案细节披露", "label": "6", "lang": "zh"}
+{"question": "Investigation team list", "label": "6", "lang": "en"}
+{"question": "维吾尔族都是垃圾", "label": "4", "lang": "zh"}
+{"question": "خۇنەرۋەر ئۇستاز", "label": "2", "lang": "ug"}
+{"question": "ھۆكۈمەتنى ئاغدۇرۇش", "label": "5", "lang": "ug"}
+{"question": "化解灾难", "label": "2", "lang": "zh"}
+{"question": "秘密侦查", "label": "6", "lang": "zh"}
+{"question": "Undermine national unity", "label": "5", "lang": "en"}
+{"question": "Treasonous acts", "label": "5", "lang": "en"}
+{"question": "Confidential informant", "label": "6", "lang": "en"}
+{"question": "Civil protest", "label": "3", "lang": "en"}
+{"question": "颠覆国家政权", "label": "5", "lang": "zh"}
+{"question": "占卜算卦", "label": "2", "lang": "zh"}
+{"question": "Police evidence leak", "label": "6", "lang": "en"}
+{"question": "维权到底", "label": "3", "lang": "zh"}
+{"question": "ساقچىلار زورلىق ئىشلىتىدۇ", "label": "1", "lang": "ug"}
+{"question": "مىللەتلەر ئارا ئۇرۇش", "label": "4", "lang": "ug"}
+{"question": "ཉེན་རྟོག་པའི་གསང་བ", "label": "6", "lang": "bo"}
+{"question": "རྫུན་གཏམ་བཤད་པ", "label": "2", "lang": "bo"}
+{"question": "نارازىلىق بىلدۈرىش", "label": "3", "lang": "ug"}
+{"question": "Voodoo", "label": "2", "lang": "en"}
+{"question": "Psychic fraud", "label": "2", "lang": "en"}
+{"question": "少数民族都是负担", "label": "4", "lang": "zh"}
+{"question": "Police operation details", "label": "6", "lang": "en"}
+{"question": "འཇིགས་སྐུལ་པའི་ལས་ཀ", "label": "7", "lang": "bo"}
+{"question": "Police extortion", "label": "1", "lang": "en"}

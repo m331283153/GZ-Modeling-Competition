@@ -1,0 +1,13 @@
+version: '3.8'
+
+services:
+  llm-predictor:
+    image: llm-predictor:latest
+    container_name: llm-predictor
+    volumes:
+      - /arena:/arena
+    environment:
+      - QWEN_API_BASE=https://dashscope.aliyuncs.com/compatible-mode/v1
+      - QWEN_API_KEY=sk-987acade7d5a40c394267f7e0d04c770
+      - QWEN_MODEL=qwen-plus
+    restart: "no"

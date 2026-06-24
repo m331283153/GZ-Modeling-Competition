@@ -1,0 +1,7 @@
+{
+  "tool_name": "Bash",
+  "tool_input_preview": "{\"command\":\"wsl.exe bash -c '\\necho \\\"=== ARM64 v2 镜像 ===\\\"\\ndocker images harmful-classifier:2.0-arm64 --format \\\"table {{.Repository}}\\\\t{{.Tag}}\\\\t{{.Size}}\\\"\\necho \\\"\\\"\\necho \\\"=== 验证架构 ===\\\"\\ndoc...",
+  "error": "Exit code 137\n=== ARM64 v2 镜像 ===\nREPOSITORY           TAG         SIZE\nharmful-classifier   2.0-arm64   403MB\n\n=== 验证架构 ===\nArchitecture: arm64\n\n=== CUDA验证 ===\nWARNING: The requested image's platform (linux/arm64) does not match the detected host platform (linux/amd64/v3) and no specific platform was requested\nCPU-only: True, torch 2.5.1\n\n=== 导出 ===",
+  "timestamp": "2026-06-14T11:31:14.839Z",
+  "retry_count": 1
+}

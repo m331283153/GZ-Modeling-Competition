@@ -1,0 +1,11 @@
+# LLM API client
+openai>=1.54.0
+httpx>=0.27.0
+
+# 小模型依赖
+numpy==1.24.3
+transformers==4.35.2
+tokenizers>=0.14,<0.19
+safetensors==0.4.1
+sentencepiece==0.1.99
+protobuf==4.21.12
