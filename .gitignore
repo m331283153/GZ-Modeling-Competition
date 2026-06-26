@@ -1,0 +1,94 @@
+# Python虚拟环境
+.venv/
+venv/
+env/
+ENV/
+
+# Python缓存
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# IDE配置
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# 数据集文件（不提交到仓库）
+*.xlsx
+*.xls
+train_data.jsonl
+combined_train.jsonl
+api_distilled.jsonl
+full_test.jsonl
+train_multilingual.jsonl
+train_multilingual_full.jsonl
+input/dataset_old.jsonl
+input/dataset - 副本.jsonl
+
+# 模型文件
+models/
+new_models/
+model/
+*.onnx
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.tar.gz
+*.zip
+*.7z
+*.rar
+
+# 训练相关输出和模型（不提交到仓库）
+train/
+tools/output/
+AI-ModelScope/
+outputs_xlmr_multilabel/
+*.h5
+*.hdf5
+*.pb
+
+# 日志和临时文件
+*.log
+*.tmp
+*.temp
+
+# 输出目录（运行结果）
+results/
+*.csv
+*.tsv
+
+# Docker构建缓存
+docker/
+
+# 操作系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 环境变量和密钥
+.env
+.env.local
+*.key
+*.pem
+
+# 备份文件
+*.bak
+*_bak*
+*.backup
+Dockerfile_*.arm
+Dockerfile_backup.arm
+Dockerfile_bak2.arm
+Dockerfile.update
+docker_update2.arm
+
+# 工具脚本
+fix_model_path.sh

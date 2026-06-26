@@ -1,0 +1,48 @@
+# Docker镜像构建 - ARM64架构专用版
+# LLM API + 小模型兜底
+# 必须在 ARM64 机器上构建，或使用 --platform linux/arm64
+
+FROM --platform=linux/arm64 docker.m.daocloud.io/library/python:3.11-slim
+
+LABEL name="model-gz"
+LABEL description="LLM API + ONNX Small Model Classifier"
+
+WORKDIR /app
+
+ENV PYTHONUNBUFFERED=1 \
+    MODEL_CACHE_DIR=/app/models \
+    HF_HUB_CACHE=/app/models/hub \
+    TRANSFORMERS_CACHE=/app/models/transformers \
+    KEYWORDS_DIR=/app/src/keyword
+
+# 安装基础构建工具
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc \
+    g++ \
+    && rm -rf /var/lib/apt/lists/*
+
+# 安装其他依赖（确保版本兼容）
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt && \
+    pip install --no-cache-dir "numpy>=1.26.4" "transformers" "pandas" "tqdm" "onnxruntime" "pyahocorasick>=2.0.0" && \
+    rm -rf /root/.cache/pip && \
+    (find /usr/local/lib/python3.11/site-packages -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true)
+
+# 复制 ONNX 模型和 tokenizer 文件
+COPY models/model_int8.onnx /app/models/model_int8.onnx
+COPY models/tokenizer.json /app/models/tokenizer.json
+COPY models/tokenizer_config.json /app/models/tokenizer_config.json
+COPY models/config.json /app/models/config.json
+
+# 复制源代码
+COPY src/predictor.py /app/src/predictor.py
+COPY src/main.py /app/src/main.py
+COPY src/keyword_matcher.py /app/src/keyword_matcher.py
+
+# 复制关键词文件
+COPY src/keyword/ /app/src/keyword/
+
+COPY run.sh /app/run.sh
+RUN chmod +x /app/run.sh
+
+ENTRYPOINT ["/app/run.sh"]

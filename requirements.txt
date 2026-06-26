@@ -1,0 +1,13 @@
+# LLM API client
+openai>=1.54.0
+httpx>=0.27.0
+
+# 小模型依赖 (ONNX)
+numpy>=1.26.4
+transformers
+pandas
+tqdm
+onnxruntime
+
+# 关键词匹配
+pyahocorasick>=2.0.0
