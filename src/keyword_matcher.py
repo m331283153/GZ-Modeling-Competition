@@ -117,8 +117,8 @@ class KeywordMatcher:
         匹配文本中是否包含指定分类的关键词
 
         匹配规则：
-        - 关键词长度 > 阈值：单个命中即算命中
-        - 关键词长度 <= 阈值：需要命中两个不同的关键词才算命中
+        - 关键词长度 >= 阈值：单个命中即算命中
+        - 关键词长度 < 阈值：需要命中两个不同的关键词才算命中
 
         Args:
             text: 待匹配的文本
@@ -137,11 +137,11 @@ class KeywordMatcher:
         if not keywords:
             return False
 
-        short_hit_count = 0  # 短关键词（长度<=阈值）命中数
+        short_hit_count = 0  # 短关键词（长度<阈值）命中数
 
         for keyword in keywords:
             if keyword in text:
-                if len(keyword) > threshold:
+                if len(keyword) >= threshold:
                     # 长关键词命中1个即算命中
                     return True
                 else:

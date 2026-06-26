@@ -66,6 +66,9 @@ results/
 *.csv
 *.tsv
 
+# 关键词文件需要上传
+!src/keyword/*.csv
+
 # Docker构建缓存
 docker/
 

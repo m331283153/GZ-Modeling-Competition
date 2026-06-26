@@ -150,8 +150,8 @@ def _match_best_category_by_keywords(text: str) -> Optional[str]:
 
 # LLM 配置（比赛环境固定配置）
 DEFAULT_QWEN_API_BASE = "http://15.7.33.3:3030/v1"
-DEFAULT_QWEN_API_KEY = "sk-VJijv4u1pPcJoBxdrwu79a63eoVjqRNCyYySJbtMiawotswi"
-DEFAULT_QWEN_MODEL = "Qwen3.5-27B"
+DEFAULT_QWEN_API_KEY = "sk-m2F67xPeyaIF3d5pXHVA4LzMmfHcT6Quuxg32CAm5jk0bIuj"
+DEFAULT_QWEN_MODEL = "Qwen3.5-27B-Review"
 
 QWEN_API_BASE = os.environ.get("QWEN_API_BASE", DEFAULT_QWEN_API_BASE)
 QWEN_API_KEY = os.environ.get("QWEN_API_KEY", DEFAULT_QWEN_API_KEY)
