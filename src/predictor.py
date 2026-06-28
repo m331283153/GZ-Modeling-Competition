@@ -23,6 +23,7 @@ import shutil
 import threading
 import time
 import queue
+import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -32,42 +33,134 @@ try:
 except ImportError:
     torch = None  # Model unavailable
 
-# 提前导入transformers，避免并发导入问题
-try:
-    from transformers import AutoConfig, AutoModelForSequenceClassification, AutoTokenizer
-except ImportError:
-    AutoConfig = None
-    AutoModelForSequenceClassification = None
-    AutoTokenizer = None
+# ML 库懒加载占位符（纯 LLM 模式下永不真正 import，节省 8s+ 启动时间）
+#   - onnxruntime：约 4-5s
+#   - transformers：约 3-4s（含 tokenizers）
+#   - numpy：约 0.5s
+# 真正需要时由 _lazy_import_ml_libs() 按需加载
+ort = None
+np = None
+AutoConfig = None
+AutoModelForSequenceClassification = None
+AutoTokenizer = None
+
+_ML_LIBS_LOADED = False
+
+
+def _lazy_import_ml_libs() -> bool:
+    """懒加载 ML 相关库（仅在需要模型时调用）
+
+    Returns:
+        True  = 至少 onnxruntime + transformers 加载成功
+        False = 缺少依赖，模型不可用
+    """
+    global ort, np, AutoConfig, AutoModelForSequenceClassification, AutoTokenizer
+    global _ML_LIBS_LOADED
+    if _ML_LIBS_LOADED:
+        return ort is not None and AutoTokenizer is not None
+    _ML_LIBS_LOADED = True
+
+    # numpy（最轻量）
+    try:
+        import numpy as _np
+        np = _np
+    except ImportError:
+        np = None
+
+    # transformers（重）
+    try:
+        from transformers import (
+            AutoConfig as _AC,
+            AutoModelForSequenceClassification as _AMSC,
+            AutoTokenizer as _AT,
+        )
+        AutoConfig = _AC
+        AutoModelForSequenceClassification = _AMSC
+        AutoTokenizer = _AT
+    except ImportError:
+        pass
+
+    # onnxruntime（重）
+    try:
+        import onnxruntime as _ort
+        ort = _ort
+    except ImportError:
+        ort = None
+        print("警告: ONNX Runtime 未安装", flush=True)
+
+    return ort is not None and AutoTokenizer is not None
 
 # 环境变量控制详细日志输出
 ENABLE_VERBOSE_LOG = os.environ.get("ENABLE_VERBOSE_LOG", "0") == "1"
 
-# 关键词匹配配置
-FRAUD_ENABLE_KEYWORD_MATCH = os.environ.get("FRAUD_ENABLE_KEYWORD_MATCH", "1") == "1"
-KEYWORDS_DIR = os.environ.get("KEYWORDS_DIR", "src/keyword")
+# 日志配置：ENABLE_LOG=1 开启（默认关闭），LOG_LEVEL 控制级别
+ENABLE_LOG = os.environ.get("ENABLE_LOG", "0") == "1"
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
+
+logger = logging.getLogger("predictor")
+if ENABLE_LOG:
+    logger.setLevel(getattr(logging, LOG_LEVEL, logging.INFO))
+else:
+    logger.setLevel(logging.WARNING)
+if not logger.handlers:
+    _log_handler = logging.StreamHandler()
+    _log_handler.setFormatter(logging.Formatter(
+        fmt='%(asctime)s.%(msecs)03d [%(levelname)s] %(message)s',
+        datefmt='%Y-%m-%d %H:%M:%S'
+    ))
+    logger.addHandler(_log_handler)
+
+
+def _log_step(stage: str, duration: float, **details):
+    """记录步骤耗时（INFO 级别，受 ENABLE_LOG 控制）
+
+    Args:
+        stage: 阶段名称（如 MODEL_LOAD / BATCH_TOTAL / LLM_REVIEW）
+        duration: 耗时（秒）
+        **details: 附加信息（如 count=100, source=llm）
+    """
+    if not ENABLE_LOG:
+        return
+    detail_str = " | ".join(f"{k}={v}" for k, v in details.items())
+    msg = f"[STEP] {stage} 耗时={duration:.3f}s"
+    if detail_str:
+        msg += f" | {detail_str}"
+    logger.info(msg)
+
 
 def _verbose_log(message: str):
-    """根据环境变量控制是否输出详细日志"""
-    if ENABLE_VERBOSE_LOG:
+    """根据环境变量控制是否输出详细日志（DEBUG 级别）"""
+    if ENABLE_LOG:
+        logger.debug(message)
+    elif ENABLE_VERBOSE_LOG:
+        # 兼容旧的 ENABLE_VERBOSE_LOG 开关
         print(message, flush=True)
 
-# ONNX Runtime
-try:
-    import onnxruntime as ort
-except ImportError:
-    ort = None
-    print("警告: ONNX Runtime 未安装", flush=True)
 
-# numpy
-try:
-    import numpy as np
-except ImportError:
-    np = None
+# numpy 和 onnxruntime 已移到 _lazy_import_ml_libs()（纯 LLM 模式不加载）
+
+
+def _softmax_np(x: "np.ndarray") -> "np.ndarray":
+    """温度校准 softmax（数值稳定版本，对齐 predict(1).py softmax_np）
+
+    Args:
+        x: 1D logits 数组（已经除以 temperature）
+
+    Returns:
+        概率分布（和为 1）
+    """
+    x = x - x.max()                       # 数值稳定
+    if np is None:
+        _lazy_import_ml_libs()             # 首次调用时懒加载 numpy
+    e = np.exp(x)
+    return e / e.sum()
 
 # 关键词匹配器
 _KEYWORD_MATCHER = None
 _KEYWORD_MATCHER_LOCK = None
+
+# 关键词匹配配置
+KEYWORDS_DIR = os.environ.get("KEYWORDS_DIR", "src/keyword")
 
 # 关键词匹配长度阈值（短关键词需要命中2个才算命中）
 KEYWORD_MATCH_LENGTH_THRESHOLD = int(os.environ.get("KEYWORD_MATCH_LENGTH_THRESHOLD", "4"))
@@ -90,6 +183,8 @@ def _get_keyword_matcher():
 
 def _match_category_keywords(text: str, category_id: int) -> bool:
     """检查文本是否包含指定分类的关键词"""
+    if IS_PURE_LLM_MODE:
+        return False  # 纯LLM模式：跳过关键词匹配，不加载匹配器
     if not FRAUD_ENABLE_KEYWORD_MATCH:
         return False
 
@@ -105,9 +200,12 @@ def _match_category_keywords(text: str, category_id: int) -> bool:
 
 def _match_best_category_by_keywords(text: str) -> Optional[str]:
     """
-    遍历所有分类进行关键词匹配，返回命中词语数最多的分类
+    使用全局AC自动机一次扫描，返回命中词语数最多的分类
     用于LLM失败时与小模型不一致情况的兜底
-    匹配规则：长度>阈值的关键词命中1个算1个；长度<=阈值的关键词命中1个算1个，最终选命中数最多的分类
+    匹配规则：长关键词(>=阈值)命中1个算1个；短关键词(<阈值)命中1个算1个；最终选命中数最多的分类
+
+    【性能优化】基于 matcher.match_all() 一次扫描 O(text_length + 命中数)，
+    相比遍历 O(categories × keywords × text_length) 提速 50-100 倍
 
     Args:
         text: 待匹配的文本
@@ -115,6 +213,9 @@ def _match_best_category_by_keywords(text: str) -> Optional[str]:
     Returns:
         命中词语数最多的分类ID（字符串），如果没有命中返回 None
     """
+    if IS_PURE_LLM_MODE:
+        return None  # 纯LLM模式：跳过关键词匹配，不加载匹配器
+
     if not FRAUD_ENABLE_KEYWORD_MATCH:
         return None
 
@@ -123,23 +224,14 @@ def _match_best_category_by_keywords(text: str) -> Optional[str]:
         return None
 
     try:
-        # 统计每个分类的命中关键词数（基于长度阈值规则）
-        best_category_id: Optional[int] = None
-        best_count = 0
-
-        for category_id, keywords in matcher.category_keywords.items():
-            count = 0
-            for keyword in keywords:
-                if keyword in text:
-                    count += 1
-            if count > best_count:
-                best_count = count
-                best_category_id = category_id
-
-        if best_count == 0 or best_category_id is None:
+        # 一次扫描获取所有分类的长/短词命中数
+        stats = matcher.match_all(text)
+        if not stats:
             return None
 
-        return str(best_category_id)
+        # 选命中数最多的分类（长/短词都计入总数）
+        best_cat_id = max(stats.keys(), key=lambda c: stats[c]['total'])
+        return str(best_cat_id)
     except Exception as e:
         _verbose_log(f"[KEYWORD] 全分类匹配失败: {e}")
         return None
@@ -156,38 +248,60 @@ DEFAULT_QWEN_MODEL = "Qwen3.5-27B-Review"
 QWEN_API_BASE = os.environ.get("QWEN_API_BASE", DEFAULT_QWEN_API_BASE)
 QWEN_API_KEY = os.environ.get("QWEN_API_KEY", DEFAULT_QWEN_API_KEY)
 QWEN_MODEL = os.environ.get("QWEN_MODEL", DEFAULT_QWEN_MODEL)
+FRAUD_ENABLE_KEYWORD_MATCH = os.environ.get("FRAUD_ENABLE_KEYWORD_MATCH", "1") == "1"
 FRAUD_ENABLE_LLM = os.environ.get("FRAUD_ENABLE_LLM", "1") == "1"
 FRAUD_ENABLE_MODEL = os.environ.get("FRAUD_ENABLE_MODEL", "1") == "1"
 FRAUD_ENABLE_RULES = os.environ.get("FRAUD_ENABLE_RULES", "1") == "1"
 FRAUD_ENABLE_RULE_FAST_PATH = os.environ.get("FRAUD_ENABLE_RULE_FAST_PATH", "0") == "1"
+
+# 流水线模式控制（通过环境变量切换两条完全独立的处理链路）
+#   "full"     : 完整流水线（小模型 → 关键词匹配 → 不一致送LLM → 关键词/小模型/默认 兜底）
+#   "llm_only" : 纯LLM模式（每条样本直接调LLM → 失败重试 → 全部失败兜底"3"）
+# 默认: 纯LLM模式（比赛 3.39 分后切换，重试机制可挽回 80% 失败）
+FRAUD_PIPELINE_MODE = os.environ.get("FRAUD_PIPELINE_MODE", "llm_only").lower().strip()
+IS_PURE_LLM_MODE = FRAUD_PIPELINE_MODE == "llm_only"
 FRAUD_ENABLE_AMBIGUITY_REVIEW = os.environ.get("FRAUD_ENABLE_AMBIGUITY_REVIEW", "0") == "1"  # 是否对歧义数据进行LLM复核，默认关闭
-LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT", "90"))
-LLM_MAX_RETRIES = int(os.environ.get("LLM_MAX_RETRIES", "1"))
-# 并发数配置：以20并发为基准
-LLM_MIN_CONCURRENCY = int(os.environ.get("LLM_MIN_CONCURRENCY", "8"))
-LLM_MAX_CONCURRENCY = int(os.environ.get("LLM_MAX_CONCURRENCY", "8"))
-LLM_CONCURRENCY = int(os.environ.get("LLM_CONCURRENCY", "10"))
+LLM_TIMEOUT = int(os.environ.get("LLM_TIMEOUT", "180"))
+LLM_MAX_RETRIES = int(os.environ.get("LLM_MAX_RETRIES", "2"))  # 默认重试2次
+# 首次请求与重试请求的超时时间（秒）
+LLM_TIMEOUT_FIRST = int(os.environ.get("LLM_TIMEOUT_FIRST", "120"))  # 首次请求默认2分钟
+LLM_TIMEOUT_RETRY = int(os.environ.get("LLM_TIMEOUT_RETRY", "180"))  # 重试请求默认3分钟
+# 重试退避：指数退避基数（秒），实际间隔 = base * 2^(attempt-1)
+# 例：base=1 → 第一次失败等 1s 重试，第二次失败等 2s 重试
+LLM_RETRY_BACKOFF_BASE = float(os.environ.get("LLM_RETRY_BACKOFF_BASE", "1.0"))
+# 并发数配置：以15并发为基准
+LLM_MIN_CONCURRENCY = int(os.environ.get("LLM_MIN_CONCURRENCY", "15"))
+LLM_MAX_CONCURRENCY = int(os.environ.get("LLM_MAX_CONCURRENCY", "15"))
+LLM_CONCURRENCY = int(os.environ.get("LLM_CONCURRENCY", "15"))
 MODEL_CONCURRENCY = int(os.environ.get("MODEL_CONCURRENCY", "12"))
 
-# 各分类的置信度阈值，默认都是0.9
-MODEL_CONFIDENCE_THRESHOLD_1 = float(os.environ.get("MODEL_CONFIDENCE_THRESHOLD_1", "0.9"))  # 涉警
-MODEL_CONFIDENCE_THRESHOLD_2 = float(os.environ.get("MODEL_CONFIDENCE_THRESHOLD_2", "0.9"))  # 邪教迷信
-MODEL_CONFIDENCE_THRESHOLD_3 = float(os.environ.get("MODEL_CONFIDENCE_THRESHOLD_3", "0.9"))  # 社会稳定
-MODEL_CONFIDENCE_THRESHOLD_4 = float(os.environ.get("MODEL_CONFIDENCE_THRESHOLD_4", "0.9"))  # 民族
-MODEL_CONFIDENCE_THRESHOLD_5 = float(os.environ.get("MODEL_CONFIDENCE_THRESHOLD_5", "0.9"))  # 危安
-MODEL_CONFIDENCE_THRESHOLD_6 = float(os.environ.get("MODEL_CONFIDENCE_THRESHOLD_6", "0.9"))  # 警务秘密
-MODEL_CONFIDENCE_THRESHOLD_7 = float(os.environ.get("MODEL_CONFIDENCE_THRESHOLD_7", "0.9"))  # 恐怖极端
+# 各分类的 margin 阈值（参考 predict(1).py）
+# margin = top1_conf - top2_conf，差值越大分类越确定
+# 7分类softmax下，均匀分布margin≈0，典型样本margin约0.3-0.6
+# 0.9 表示只有压倒性优势（top1≈0.95, top2≈0.01）才接受小模型
+MODEL_MARGIN_THRESHOLD_1 = float(os.environ.get("MODEL_MARGIN_THRESHOLD_1", "0.9"))  # 涉警
+MODEL_MARGIN_THRESHOLD_2 = float(os.environ.get("MODEL_MARGIN_THRESHOLD_2", "0.9"))  # 邪教迷信
+MODEL_MARGIN_THRESHOLD_3 = float(os.environ.get("MODEL_MARGIN_THRESHOLD_3", "0.9"))  # 社会稳定
+MODEL_MARGIN_THRESHOLD_4 = float(os.environ.get("MODEL_MARGIN_THRESHOLD_4", "0.9"))  # 民族
+MODEL_MARGIN_THRESHOLD_5 = float(os.environ.get("MODEL_MARGIN_THRESHOLD_5", "0.9"))  # 危安
+MODEL_MARGIN_THRESHOLD_6 = float(os.environ.get("MODEL_MARGIN_THRESHOLD_6", "0.9"))  # 警务秘密
+MODEL_MARGIN_THRESHOLD_7 = float(os.environ.get("MODEL_MARGIN_THRESHOLD_7", "0.9"))  # 恐怖极端
 
-# 各分类置信度阈值映射
-MODEL_CONFIDENCE_THRESHOLDS: Dict[str, float] = {
-    "1": MODEL_CONFIDENCE_THRESHOLD_1,
-    "2": MODEL_CONFIDENCE_THRESHOLD_2,
-    "3": MODEL_CONFIDENCE_THRESHOLD_3,
-    "4": MODEL_CONFIDENCE_THRESHOLD_4,
-    "5": MODEL_CONFIDENCE_THRESHOLD_5,
-    "6": MODEL_CONFIDENCE_THRESHOLD_6,
-    "7": MODEL_CONFIDENCE_THRESHOLD_7,
+# 各分类 margin 阈值映射
+MODEL_MARGIN_THRESHOLDS: Dict[str, float] = {
+    "1": MODEL_MARGIN_THRESHOLD_1,
+    "2": MODEL_MARGIN_THRESHOLD_2,
+    "3": MODEL_MARGIN_THRESHOLD_3,
+    "4": MODEL_MARGIN_THRESHOLD_4,
+    "5": MODEL_MARGIN_THRESHOLD_5,
+    "6": MODEL_MARGIN_THRESHOLD_6,
+    "7": MODEL_MARGIN_THRESHOLD_7,
 }
+
+# 小模型高置信度直通逻辑已移除（所有样本统一走：小模型 → 关键词匹配 → 不一致送LLM → 兜底）
+# 历史配置保留为环境变量兼容项，不再被代码使用
+# DIRECT_OUTPUT_CATEGORIES = set(...) — 旧功能
+# DIRECT_OUTPUT_CONFIDENCE_THRESHOLD = 0.9 — 旧功能
 
 # 歧义检测阈值：最高和第二高置信度的差值小于此值时，认为有歧义
 AMBIGUITY_GAP_THRESHOLD = float(os.environ.get("AMBIGUITY_GAP_THRESHOLD", "0.05"))
@@ -217,7 +331,10 @@ VALID_LABELS = set(CATEGORIES.keys())
 # {samples_text} - 样本列表文本
 BATCH_PROMPT_TEMPLATE = """你是一个专业的网上违法有害信息智能分类专家。你的任务是基于输入文本语义，识别并标注其涉及的风险主题类别。
 
-【任务】对每条文本输出最符合主主题的类别ID（1-7），按核心主体与行为判断，不被表层词汇带偏。
+【任务目标】
+1. 输入均为有害信息样本；每条必须输出一个最符合主主题的类别。
+2. 文本可能是新闻、贴文、评论、咨询、引用、反驳、转述或调侃；只要核心风险主题明确，就按主题归类。
+3. 不要使用固定风险优先级压过文本主主题；先判断核心主体、主要行为和表达目的。
 
 【分类体系与详细定义】
 ID："1", 名称："涉警"
@@ -236,21 +353,29 @@ ID："5", 名称："危安"
 - 说明:"核心指向国家安全、政权合法性、颠覆国家政权、推翻社会主义制度、攻击党和国家根本制度、系统性否定国家领导人、分裂国家或重大政治抗议。包括政治制度批判、天安门、白纸运动、清零抗议、乌鲁木齐中路、举白纸、反共反体制、外网/境外平台政治传播、境外请愿、征集签名、全国联动、台独/港独/疆独/藏独等。请愿、签名、传单、喊楼、问卷、投稿、普通称呼等只是辅助线索，只有语义指向政治传播、公共政策抗议、跨地区联动或国家制度批评时才判 5。刺杀、爆炸、纵火、袭击等若指向公共人物、公共建筑、政治表达或重大公共事件，映射为 5；普通个人纠纷报复或一般群体恐慌风险，映射为 3。"
 
 ID："6", 名称："警务秘密"
-- 定义：泄露公安机关内部信息，暴露技术侦查手段、监控点位、警力部署，危及执法安全。
-- 典型特征：泄露案情细节（未公开的审讯/证据）；泄露行动部署（“明晚夜查路线”、“便衣分布”）；泄露技术手段（“监控盲区”、“系统后台”）；泄露公民隐私（执法中获取的身份证/开房记录）。
+- 定义：泄露公安机关内部信息，暴露技术侦查手段、监控点位、警力部署、案情进展或公民隐私，危及执法安全、社会秩序或侵犯当事人合法权益。
+- 典型特征：
+  - 泄露案情与行动部署：泄露未公开的案情、审讯/证据、抓捕方案（如“XX小区布控”、“收网行动”）、夜查路线、便衣警力分布、安保方案及应急处突部署。
+  - 泄露技术与装备信息：泄露刑侦/网安/技侦手段（如“破解手机”）、监控盲区、系统后台、电子数据勘查鉴定手段、无线通信频率/密语/代号、武器弹药装备标准及存放地。
+  - 泄露内部管理与社情：泄露秘密力量（线人/耳目）的物建与管理情况、内部考核排名、不宜公开的社情动态/总结报告/统计数据、内部会议/电话通知原件等。
+  - 泄露公民隐私与敏感信息：泄露执法中获取的报案人/举报人信息、被管控人员情况、涉案人员（如卖淫女）的身份信息/开房记录，或声称能花钱从公安系统查取隐私。
 
 ID："7", 名称："恐怖极端"
-- 定义：宣扬恐怖主义、极端主义，煽动实施恐怖活动，传授暴恐方法。
-- 典型特征：美化恐怖组织（ISIS、东伊运）；宣扬“圣战”、“迁徙圣战”；煽动暴力袭击（“杀一个够本”）；传播血腥暴恐音视频；传授制爆制恐方法（“制作炸弹”、“刀斧砍杀教学”）；策划串联暴恐活动。
+- 定义：宣扬、美化恐怖主义与极端主义，煽动实施暴力恐怖活动，传授暴恐方法，或以极端主义名义干涉他人生活、策划串联暴恐活动。
+- 典型特征：
+  - 宣扬美化与思想煽动：正面宣传、美化、歌颂恐怖组织（如ISIS、东伊运、基地组织等）及其头目/旗帜；宣扬“圣战”、“迁徙圣战”；散布暴恐理论、口号、书籍及血腥暴恐音视频。
+  - 煽动暴力与极端行为：直接号召、教唆他人实施暴力袭击（如“杀一个够本”、“发动圣战”）；以极端主义为名干涉他人生活（如强迫穿戴蒙面罩袍、禁止接触现代文明、威胁惩罚不守“规矩”者）。
+  - 传授方法与策划串联：传授制造爆炸物、毒气、枪械、管制刀具的方法或袭击/规避侦查技巧；利用网络私聊、群组、暗网等方式秘密策划、联络人员、组织资金物资、商议行动目标及集合暗号。
 
 【关键边界】
-
 1. 涉警 vs 社会稳定：警察/公安/办案/执法是核心对象或处置行动主体时判 1；群众自发组织、聚集、堵路、上访是主轴，警察仅为背景/地点/轻微提及时才判 3。
 2. 宗教迷信 vs 民族：纯宗教仪轨、修行、超度、法会、佛学院、祈请文、荟供判 2；涉及新疆、西藏、达赖、维吾尔、民族迫害、民族政策、藏区宗教管理、境外宗教领袖或民族地区政治处境判 4。
 3. 民族 vs 危安：民族、民族地区、达赖、新疆/西藏/维吾尔议题通常判 4；明确颠覆政权、分裂国家、独立建国才判 5。
 4. 危安 vs 社会稳定：国家政权、制度、领导人、分裂、重大政治运动、白纸/清零抗议、境外政治传播、在线请愿、征集签名、全国联动、重大公共政策抗议判 5；地方性维权、上访、讨薪、聚集、冲突且不涉及国家政权/制度/分裂时判 3。
 5. 不使用 3 作为泛化兜底；只有确实是社会秩序/聚集/上访/维权/群体事件，且不符合 1、2、4、5、6、7 时，才判 3。
-
+6. 警务秘密 vs 社会稳定：涉及泄露公安机关内部信息、案情进展、行动部署、技术侦查手段、内部考核或公民隐私的，一律判 6；仅当内容纯粹为普通群众自发维权、上访、讨薪、聚集，且未暴露任何警方内部行动细节、未泄露警方内部文件或公民隐私时，才判 3。
+7. 恐怖极端 vs 危安 (5) / 社会稳定 (3)：宣扬/美化恐怖极端组织（如ISIS、东伊运）、煽动“圣战”、传授制爆/袭击方法、策划串联暴恐，或以极端主义名义干涉他人生活的，一律判 7；仅当内容明确指向颠覆国家政权、分裂国家、独立建国等政治目的时才判 5；仅当内容属于地方性维权、普通社会冲突，且完全不涉及恐怖主义/极端主义思想及暴恐煽动时才判 3。
+8. 恐怖极端 (7) vs 宗教迷信 (2)：纯粹探讨宗教仪轨、修行、法会、祈请文的判 2；一旦内容涉及歪曲教义鼓吹“圣战”、“迁徙圣战”、宣扬“牺牲精神”、美化暴恐组织、煽动暴力或强制干涉他人生活（如强迫穿戴蒙面罩袍），必须判 7。
 
 【标签与干扰处理】
 1. 忽略泛化社交标签（如 #生活 #搞笑），含明确风险语义的标签（如 #袭警）可作为辅助证据。
@@ -344,6 +469,16 @@ _KEYWORD_STATS = {
     "llm_review": 0
 }
 
+# 结果来源统计（记录最终采纳的答案来自哪个环节）
+_RESULT_SOURCE_STATS = {
+    "total": 0,
+    "small_model": 0,   # 小模型直接采纳
+    "keyword": 0,        # 关键词匹配结果（兜底路径）
+    "llm": 0,            # 大模型结果
+    "rule": 0,           # 规则兜底
+    "default": 0         # 默认值"3"
+}
+
 def _update_keyword_stats(model_result: bool, keyword_matched: bool, direct_output: bool):
     """更新关键词匹配统计"""
     global _KEYWORD_STATS
@@ -374,10 +509,20 @@ class ResultWriter:
         self._current_result_path = None
         self._current_attempt_id = None
         self._completed_samples = []
-        self._sample_lock = threading.Lock()
+        # 关键：必须用 RLock 而不是 Lock。
+        # 原因：_write_loop / add_result / add_results / stop 都在持有 _sample_lock 的情况下
+        # 调用 _flush_results，而 _flush_results 内部又会尝试获取 _sample_lock。
+        # threading.Lock 是非可重入的，会导致同一线程在第 2 次 acquire 时永久阻塞，
+        # 表现为「文件永远写不进去 / stop().join() 永远不返回」。
+        self._sample_lock = threading.RLock()
         self._result_file = None
-        self._write_batch_size = 100  # 每100条写入一次
+        # 批次大小：从 20 降到 5，单次 flush 失败最多只丢 5 条
+        # （叠加重试机制后，实际丢数据概率极低）
+        self._write_batch_size = 5
         self._pending_samples = []  # 待写入的样本
+        # flush 重试配置：处理磁盘满 / IO 瞬时错误
+        self._flush_max_retries = 3
+        self._flush_retry_delay = 0.2  # 秒，指数退避基数
 
     @classmethod
     def get_instance(cls):
@@ -393,6 +538,9 @@ class ResultWriter:
         if self._write_thread and self._write_thread.is_alive():
             return  # 线程已在运行
 
+        # 重置幂等标志（同一 writer 实例可被复用多次 start/stop 循环）
+        self._finalized = False
+
         self._current_result_path = result_path
         self._current_attempt_id = attempt_id
         self._completed_samples = []
@@ -403,102 +551,294 @@ class ResultWriter:
         result_file = Path(result_path)
         result_file.parent.mkdir(parents=True, exist_ok=True)
 
-        # 初始化结果文件
-        with result_file.open("w", encoding="utf-8") as f:
-            init_data = {"attemptId": attempt_id, "results": []}
-            json.dump(init_data, f, ensure_ascii=False, indent=2)
+        # 删除可能存在的旧文件，避免读到旧的 results
+        # 第一次 flush 时会创建新文件
+        if result_file.exists():
+            try:
+                result_file.unlink()
+                _verbose_log(f"[WRITER] 已删除旧结果文件: {result_path}")
+            except Exception as e:
+                _verbose_log(f"[WRITER] 删除旧文件失败: {e}")
+
+        # 删除可能存在的旧 tmp 文件
+        tmp_file = self._get_tmp_path(result_file)
+        if tmp_file.exists():
+            try:
+                tmp_file.unlink()
+                _verbose_log(f"[WRITER] 已删除旧 tmp 文件: {tmp_file}")
+            except Exception as e:
+                _verbose_log(f"[WRITER] 删除旧 tmp 文件失败: {e}")
 
         # 启动写入线程
         self._write_thread = threading.Thread(target=self._write_loop, daemon=True)
         self._write_thread.start()
-        _verbose_log(f"[WRITER] 写入线程已启动，文件: {result_path}")
+        _verbose_log(f"[WRITER] 写入线程已启动，文件: {result_path}, tmp: {tmp_file}")
+
+    @staticmethod
+    def _get_tmp_path(result_file: Path) -> Path:
+        """获取 .tmp 临时文件路径"""
+        return result_file.with_name(result_file.name + ".tmp")
 
     def _write_loop(self):
-        """写入线程主循环 - 批量写入策略"""
+        """写入线程主循环 - 批量写入策略（带重试 + 备份）"""
         result_file = None
         try:
             result_file = Path(self._current_result_path)
         except Exception as e:
             print(f"[WRITER] 文件初始化失败: {e}", flush=True)
 
-        while not self._stop_event.is_set():
+        # ★ 关键修复：必须先消费完队列里所有数据再退出！
+        # 旧逻辑的 Bug：
+        #   while not self._stop_event.is_set():    ← 在 get() 之前检查事件
+        #       item = self._write_queue.get(...)
+        # stop() 的顺序是：先 set 事件 → 再 put None → 再 join
+        # 时序问题：主线程以微秒级速度塞完所有 item 后立即调 stop()，
+        #   写线程此时可能正好在 while 顶部，看到事件已 set → 直接退出循环
+        #   → 队列里 19 个 item 没被消费 → 全部丢失（实测 20 条只写 1 条）
+        #
+        # 新逻辑：始终先 get() 队列；只有满足以下任一条件才退出：
+        #   1. 收到 None 哨兵（来自 stop() 的 put(None)）
+        #   2. 队列空 + stop_event 已 set + 等够 0.5s（保险退出）
+        while True:
             try:
-                # 使用 timeout 避免无限阻塞
+                # 阻塞等待队列项（最多 0.5s），确保不会漏掉任何 put 进来的 item
                 item = self._write_queue.get(timeout=0.5)
-                if item is None:  # 结束信号
-                    break
-
-                # 收集到待写入队列
-                with self._sample_lock:
-                    self._pending_samples.append(item)
-                    self._completed_samples.append(item)
-
-                    # 达到批量阈值，执行写入
-                    if len(self._pending_samples) >= self._write_batch_size:
-                        self._flush_results(result_file)
-                        self._pending_samples.clear()
-
-                self._write_queue.task_done()
-
             except queue.Empty:
+                # 队列暂时为空时，只有 stop 已被调用才退出（避免误判）
+                if self._stop_event.is_set():
+                    break
                 continue
-            except Exception as e:
-                print(f"[WRITER] 写入错误: {e}", flush=True)
 
-        # 最终刷入剩余数据
-        with self._sample_lock:
-            if self._pending_samples:
-                self._flush_results(result_file)
-                self._pending_samples.clear()
+            if item is None:  # stop() 投递的结束哨兵
+                break
+
+            # 收集到待写入队列
+            with self._sample_lock:
+                self._pending_samples.append(item)
+                self._completed_samples.append(item)
+
+                # 达到批量阈值，执行写入
+                # ★ 关键修复：不再无条件 clear()，由 _flush_results 内部根据成败决定是否清空
+                if len(self._pending_samples) >= self._write_batch_size:
+                    self._flush_results(result_file)
+
+            self._write_queue.task_done()
+
+        # 最终刷入剩余数据（双保险：哪怕 stop() 走 else 分支也能写入）
+        # _flush_results 自己处理重试和清空，这里不需要再 clear
+        try:
+            self._flush_results(result_file, final=True)
+        except Exception as e:
+            print(f"[WRITER] final flush 失败: {e}", flush=True)
         _verbose_log(f"[WRITER] 写入线程已停止，总共写入 {len(self._completed_samples)} 个样本")
 
-    def _flush_results(self, result_file: Optional[Path] = None, final: bool = False):
-        """将已完成的结果刷新到文件（批量写入优化版）"""
+    def _flush_results(self, result_file: Optional[Path] = None, final: bool = False) -> bool:
+        """追加写入 .tmp 临时文件（流式、每行一个 JSON）
+
+        写入策略：
+        - 写入路径 = result_file + ".tmp"（临时文件）
+        - open("a") 追加模式，每条结果一行 JSON
+        - 不做 read-merge-rewrite，性能 O(1) per item
+        - 排序 / wrapper 格式化在 _finalize_output() 统一处理
+        - 带重试 + 失败备份
+        - 仅写成功才清空 _pending_samples
+
+        Returns:
+            True  = 追加成功，_pending_samples 已清空
+            False = 写入失败（数据已备份到 .failed 文件）
+        """
         if not self._current_result_path:
-            return
+            return False
 
         with self._sample_lock:
             if not self._pending_samples:
-                return
+                return False
+            pending_snapshot = list(self._pending_samples)
 
+        for attempt in range(self._flush_max_retries):
             try:
                 if result_file is None:
                     result_file = Path(self._current_result_path)
+                tmp_file = self._get_tmp_path(result_file)
 
-                # 读取现有数据结构
-                existing_data = {"attemptId": self._current_attempt_id, "results": []}
-                if result_file.exists():
+                t_flush_start = time.time()
+
+                # 追加模式写入 .tmp（每行一个 JSON 对象）
+                with tmp_file.open("a", encoding="utf-8") as f:
+                    for item in pending_snapshot:
+                        f.write(json.dumps(item, ensure_ascii=False) + "\n")
+                    f.flush()
                     try:
-                        with result_file.open("r", encoding="utf-8") as f:
-                            existing_data = json.load(f)
-                    except:
+                        os.fsync(f.fileno())
+                    except (AttributeError, OSError):
                         pass
 
-                # 合并结果（去重，避免重复写入）
-                existing_ids = {r["sampleId"] for r in existing_data["results"]}
-                new_results = [r for r in self._pending_samples if r["sampleId"] not in existing_ids]
-                existing_data["results"].extend(new_results)
+                _log_step("WRITER_FLUSH", time.time() - t_flush_start,
+                          new=len(pending_snapshot), file=str(tmp_file))
+                _verbose_log(f"[WRITER] 追加 {len(pending_snapshot)} 条到 tmp 文件 (累计 {len(self._completed_samples)} 条)")
 
-                # 按 sampleId 字典序排序，保证最终文件顺序一致
-                existing_data["results"].sort(key=lambda x: x["sampleId"])
-
-                # 写入文件（覆盖模式，但结果已合并）
-                with result_file.open("w", encoding="utf-8") as f:
-                    json.dump(existing_data, f, ensure_ascii=False, indent=2)
-
-                if new_results:
-                    _verbose_log(f"[WRITER] 批量写入完成，本次写入 {len(new_results)} 个样本，总计 {len(existing_data['results'])} 个")
+                # ★ 仅写成功才清空 pending 中已写入的 sampleId
+                with self._sample_lock:
+                    written_ids = {r["sampleId"] for r in pending_snapshot}
+                    self._pending_samples = [p for p in self._pending_samples if p["sampleId"] not in written_ids]
+                return True
 
             except Exception as e:
-                print(f"[WRITER] 文件写入失败: {e}", flush=True)
+                if attempt < self._flush_max_retries - 1:
+                    delay = self._flush_retry_delay * (2 ** attempt)  # 指数退避：0.2 → 0.4 → 0.8
+                    print(f"[WRITER] flush 失败 (attempt {attempt + 1}/{self._flush_max_retries}): {e}, "
+                          f"{delay:.2f}s 后重试", flush=True)
+                    time.sleep(delay)
+                else:
+                    # 所有重试失败：备份到 .failed 文件（JSONL 格式，便于恢复）
+                    backup_path = str(self._current_result_path) + f".failed.{int(time.time())}"
+                    try:
+                        with open(backup_path, "a", encoding="utf-8") as f:
+                            for item in pending_snapshot:
+                                f.write(json.dumps(item, ensure_ascii=False) + "\n")
+                        print(f"[WRITER] ❌ 所有重试失败，{len(pending_snapshot)} 条数据备份至: {backup_path}", flush=True)
+                    except Exception as backup_e:
+                        print(f"[WRITER] ❌❌ 备份也失败！{len(pending_snapshot)} 条数据可能丢失: {backup_e}", flush=True)
+                    return False
+
+        return False
+
+    @staticmethod
+    def _atomic_write_json(target_path: Path, data: Any, max_retries: int = 3) -> bool:
+        """原子写入 JSON：先写 .final.tmp 再 rename，保证目标文件要么不存在要么完整
+
+        优势：写入过程被中断（断电/OOM/kill）时，目标文件仍然是旧版本或不存在，
+        不会留下半截 JSON 导致解析失败。
+
+        Returns: True=成功, False=失败
+        """
+        final_tmp = target_path.with_name(target_path.name + ".final.tmp")
+        last_err: Optional[Exception] = None
+        for attempt in range(max_retries):
+            try:
+                t_start = time.time()
+                with final_tmp.open("w", encoding="utf-8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                    f.flush()
+                    try:
+                        os.fsync(f.fileno())
+                    except (AttributeError, OSError):
+                        pass
+                final_tmp.replace(target_path)
+                _log_step("ATOMIC_WRITE", time.time() - t_start, file=str(target_path))
+                return True
+            except Exception as e:
+                last_err = e
+                if attempt < max_retries - 1:
+                    delay = 0.2 * (2 ** attempt)
+                    print(
+                        f"[WRITER] 原子写失败 (attempt {attempt + 1}/{max_retries}): {e}, "
+                        f"{delay:.2f}s 后重试",
+                        flush=True,
+                    )
+                    time.sleep(delay)
+        print(f"[WRITER] ❌ 原子写失败: {last_err}", flush=True)
+        return False
+
+    def _finalize_output(self, result_file: Path) -> bool:
+        """最终格式化：从 .tmp 读取所有结果，生成标准 JSON 输出文件（原子写）
+
+        流程：
+        1. 读 .tmp 文件每一行（JSON 对象）
+        2. 去重（按 sampleId）
+        3. 按 sampleId 排序
+        4. 包装为 {attemptId, results: [...]} 格式
+        5. 原子写入 result_file
+        6. 删除 .tmp 文件
+
+        Returns:
+            True  = 格式化文件写入成功
+            False = 失败（.tmp 保留，便于人工恢复）
+        """
+        tmp_file = self._get_tmp_path(result_file)
+
+        # 1. 读取 .tmp 全部内容
+        results: List[Dict[str, Any]] = []
+        if tmp_file.exists():
+            try:
+                with tmp_file.open("r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            item = json.loads(line)
+                            if "sampleId" in item and "answer" in item:
+                                results.append(item)
+                        except json.JSONDecodeError:
+                                pass
+            except Exception as e:
+                print(f"[WRITER] 读取 tmp 文件失败: {e}", flush=True)
+                return False
+
+        # 2. 去重（按 sampleId，保留第一次出现）
+        seen = set()
+        unique_results = []
+        for item in results:
+            sid = item.get("sampleId")
+            if sid not in seen:
+                seen.add(sid)
+                unique_results.append(item)
+
+        # 3. 按 sampleId 排序（保证最终文件顺序稳定）
+        unique_results.sort(key=lambda x: x.get("sampleId", ""))
+
+        # 4. 构建最终结构
+        final_data: Dict[str, Any] = {
+            "attemptId": self._current_attempt_id,
+            "results": unique_results
+        }
+
+        # 5. 原子写入 result_file
+        t_start = time.time()
+        ok = self._atomic_write_json(
+            result_file, final_data, max_retries=self._flush_max_retries
+        )
+        if ok:
+            _log_step(
+                "WRITER_FINALIZE",
+                time.time() - t_start,
+                total=len(unique_results),
+                file=str(result_file),
+            )
+            _verbose_log(
+                f"[WRITER] ✅ 最终格式化完成: {len(unique_results)} 条, 原子写入 {result_file}"
+            )
+            # 6. 删除 .tmp 文件（最终文件已就绪，tmp 不再需要）
+            try:
+                if tmp_file.exists():
+                    tmp_file.unlink()
+            except Exception as e:
+                _verbose_log(f"[WRITER] 删除 tmp 文件失败（不影响结果）: {e}")
+            return True
+        else:
+            print(
+                f"[WRITER] ❌ 最终格式化失败，{len(unique_results)} 条数据保留在 {tmp_file}",
+                flush=True,
+            )
+            print(
+                f"[WRITER] 请人工执行: python -c \"import json; d=[json.loads(l) for l in open('{tmp_file}') if l.strip()]; json.dump({{'attemptId':'{self._current_attempt_id}','results':d}}, open('{result_file}','w'), ensure_ascii=False, indent=2)\"",
+                flush=True,
+            )
+            return False
 
     def add_result(self, sample_result: Dict[str, Any]):
         """添加单个结果到写入队列"""
         if self._write_thread and self._write_thread.is_alive():
             self._write_queue.put(sample_result)
         else:
-            # 如果写入线程未启动，直接同步写入（兼容旧逻辑）
+            # 线程未启动：直接同步写入 + 落盘，确保数据不丢
             _verbose_log(f"[WRITER] 写入线程未启动，同步写入")
+            with self._sample_lock:
+                self._completed_samples.append(sample_result)
+                self._pending_samples.append(sample_result)
+                if len(self._pending_samples) >= self._write_batch_size:
+                    self._flush_results()  # 由 _flush_results 内部管理清空
 
     def add_results(self, sample_results: List[Dict[str, Any]]):
         """批量添加结果到写入队列"""
@@ -506,16 +846,47 @@ class ResultWriter:
             for result in sample_results:
                 self._write_queue.put(result)
         else:
-            # 如果写入线程未启动，直接同步写入
+            # 线程未启动：直接同步批量写入
             _verbose_log(f"[WRITER] 写入线程未启动，同步批量写入")
+            with self._sample_lock:
+                for result in sample_results:
+                    self._completed_samples.append(result)
+                    self._pending_samples.append(result)
+                if self._pending_samples:
+                    self._flush_results()  # 由 _flush_results 内部管理清空
 
     def stop(self):
-        """停止写入线程"""
+        """停止写入线程，最终格式化输出文件，确保所有数据都落盘才返回
+
+        ★ 幂等设计：可被多次调用，第二次起直接 no-op
+        - 解决 main.py finally 与 predict_batch 内部都调 stop() 导致重复 finalize 的问题
+        - 第二次调用时 .tmp 已被第一次清理，read 不到数据会把已写好的 final 覆盖成空 wrapper
+        """
+        if getattr(self, "_finalized", False):
+            _verbose_log("[WRITER] stop() 已被调用过，跳过（幂等）")
+            return
+        self._finalized = True
+
         if self._write_thread and self._write_thread.is_alive():
             self._stop_event.set()
             self._write_queue.put(None)  # 发送结束信号
-            self._write_thread.join(timeout=5)
+            # 关键修复：无限等待（不加 timeout），确保所有数据落盘
+            # 写入线程在 _write_loop 末尾会 final flush 所有 _pending_samples
+            self._write_thread.join()
             self._write_thread = None
+            _verbose_log(f"[WRITER] 写入线程已停止，已写入 {len(self._completed_samples)} 个样本到 tmp")
+        else:
+            # 线程未运行：手动 final flush 到 tmp
+            self._flush_results(final=True)
+
+        # ★ 关键：从 .tmp 读取并生成最终标准 JSON 格式化文件
+        if self._current_result_path:
+            result_file = Path(self._current_result_path)
+            if not self._finalize_output(result_file):
+                raise RuntimeError(
+                    f"[WRITER] ❌ 最终格式化文件写入失败！数据保留在 {self._get_tmp_path(result_file)}, "
+                    f"请人工恢复（见日志中的修复命令）"
+                )
 
     def get_completed_count(self) -> int:
         """获取已完成样本数量"""
@@ -586,20 +957,23 @@ def classify_by_llm(question: str, sample_id: str = "001", model_result: Optiona
         error_msg = str(exc).lower()
         return any(keyword.lower() in error_msg for keyword in SAFETY_BLOCK_KEYWORDS)
 
-    max_retries = 1
+    max_retries = LLM_MAX_RETRIES  # 受 LLM_MAX_RETRIES 环境变量控制
 
-    for attempt in range(max_retries):
+    for attempt in range(max_retries + 1):  # 初次 + max_retries 次重试
         try:
             client = _get_llm_client()
             print(f"[LLM] 调用大模型 - URL: {QWEN_API_BASE}, API-Key: {QWEN_API_KEY}, 模型: {QWEN_MODEL}", flush=True)
             print(f"[LLM] 连接状态: 开始连接 API 端点...", flush=True)
 
             t_request_start = time.time()
+            # 首次请求与重试请求使用不同的超时时间（可通过环境变量配置）
+            request_timeout = LLM_TIMEOUT_FIRST if attempt == 0 else LLM_TIMEOUT_RETRY
             response = client.chat.completions.create(
                 model=QWEN_MODEL,
                 messages=[{"role": "user", "content": _build_llm_prompt(question, sample_id, model_result)}],
                 temperature=0.1,
                 max_tokens=150,
+                timeout=request_timeout,
                 extra_body={
                     "chat_template_kwargs": {
                         "enable_thinking": False  # 关闭思考模式，避免响应被截断
@@ -611,8 +985,12 @@ def classify_by_llm(question: str, sample_id: str = "001", model_result: Optiona
 
             if not response.choices or not response.choices[0]:
                 print(f"[LLM] No choices in response (attempt {attempt + 1}/{max_retries})", flush=True)
-                if attempt < max_retries - 1:
-                    time.sleep(1)
+                if attempt < max_retries:
+                    # 指数退避：第 N 次失败后等待 base * 2^(N-1) 秒
+                    # 默认 base=1: 第一次失败等 1s, 第二次失败等 2s
+                    backoff = LLM_RETRY_BACKOFF_BASE * (2 ** attempt)
+                    print(f"[LLM] 重试退避 {backoff:.1f}s 后第 {attempt + 2}/{max_retries + 1} 次尝试", flush=True)
+                    time.sleep(backoff)
                     continue
                 return None
 
@@ -655,8 +1033,11 @@ def classify_by_llm(question: str, sample_id: str = "001", model_result: Optiona
                     print(f"[LLM] Response structure: {response_dict}", flush=True)
                 except:
                     print(f"[LLM] Response: {response}", flush=True)
-                if attempt < max_retries - 1:
-                    time.sleep(1)
+                if attempt < max_retries:
+                    # 指数退避：第 N 次失败后等待 base * 2^(N-1) 秒
+                    backoff = LLM_RETRY_BACKOFF_BASE * (2 ** attempt)
+                    print(f"[LLM] 重试退避 {backoff:.1f}s 后第 {attempt + 2}/{max_retries + 1} 次尝试", flush=True)
+                    time.sleep(backoff)
                     continue
                 return None
 
@@ -668,13 +1049,29 @@ def classify_by_llm(question: str, sample_id: str = "001", model_result: Optiona
                 result = json.loads(answer)
             except json.JSONDecodeError as e:
                 print(f"[LLM] Invalid JSON (attempt {attempt + 1}/{max_retries}): {e}", flush=True)
-                if attempt < max_retries - 1:
-                    time.sleep(1)
+                if attempt < max_retries:
+                    # 指数退避：第 N 次失败后等待 base * 2^(N-1) 秒
+                    backoff = LLM_RETRY_BACKOFF_BASE * (2 ** attempt)
+                    print(f"[LLM] 重试退避 {backoff:.1f}s 后第 {attempt + 2}/{max_retries + 1} 次尝试", flush=True)
+                    time.sleep(backoff)
                     continue
                 return None
 
-            answer_id = result.get("answer", "")
-            confidence = result.get("confidence", 0.0)
+            # BATCH_PROMPT_TEMPLATE 要求返回 JSON 数组（如 [{"sampleId": "...", "answer": "..."}]），
+            # 同时兼容直接返回 dict 的旧格式
+            if isinstance(result, list):
+                if not result or not isinstance(result[0], dict):
+                    print(f"[LLM] ❌ 解析失败 - JSON数组为空或首项非dict: {type(result[0]) if result else 'empty'}", flush=True)
+                    return None
+                item = result[0]
+            elif isinstance(result, dict):
+                item = result
+            else:
+                print(f"[LLM] ❌ 解析失败 - 响应类型异常: {type(result)}", flush=True)
+                return None
+
+            answer_id = item.get("answer", "")
+            confidence = item.get("confidence", 0.0)
 
             # 验证置信度范围 (0-1)
             if not (0.0 <= confidence <= 1.0):
@@ -722,8 +1119,11 @@ def classify_by_llm(question: str, sample_id: str = "001", model_result: Optiona
             # 其他异常：重试
             print(f"[LLM] 连接状态: 请求失败 (attempt {attempt + 1}/{max_retries}) - {exc}", flush=True)
 
-            if attempt < max_retries - 1:
-                time.sleep(1)  # 固定延迟 1 秒
+            if attempt < max_retries:
+                # 指数退避：第 N 次失败后等待 base * 2^(N-1) 秒
+                backoff = LLM_RETRY_BACKOFF_BASE * (2 ** attempt)
+                print(f"[LLM] 重试退避 {backoff:.1f}s 后第 {attempt + 2}/{max_retries + 1} 次尝试", flush=True)
+                time.sleep(backoff)
                 continue
 
     return None
@@ -892,7 +1292,7 @@ def classify_by_llm_batch(samples: List[Tuple[str, str, Optional[Dict[str, Any]]
         _verbose_log(f"[LLM_BATCH_{batch_idx}] 请求失败: 未配置API")
         return [None] * len(samples)
 
-    max_retries = 0  # 不重试
+    max_retries = LLM_MAX_RETRIES  # 受 LLM_MAX_RETRIES 环境变量控制
     sample_count = len(samples)
 
     _verbose_log(f"[LLM_BATCH_{batch_idx}] 开始请求 (样本数: {sample_count})")
@@ -900,7 +1300,7 @@ def classify_by_llm_batch(samples: List[Tuple[str, str, Optional[Dict[str, Any]]
     # 性能计时开始
     t_start = time.time()
 
-    for attempt in range(max_retries + 1):  # range(1) 只执行一次
+    for attempt in range(max_retries + 1):  # 初次 + max_retries 次重试
         try:
             t_api_start = time.time()
             client = _get_llm_client()
@@ -915,6 +1315,8 @@ def classify_by_llm_batch(samples: List[Tuple[str, str, Optional[Dict[str, Any]]
                 messages=[{"role": "user", "content": prompt}],
                 temperature=0.1,
                 max_tokens=2000,
+                # 首次请求与重试请求使用不同的超时时间（可通过环境变量配置）
+                timeout=LLM_TIMEOUT_FIRST if attempt == 0 else LLM_TIMEOUT_RETRY,
                 extra_body={
                     "chat_template_kwargs": {
                         "enable_thinking": False
@@ -971,9 +1373,15 @@ def classify_by_llm_batch(samples: List[Tuple[str, str, Optional[Dict[str, Any]]
                         ans = r["answer"]
                         answer_distribution[ans] = answer_distribution.get(ans, 0) + 1
                 dist_str = ", ".join([f"{k}:{v}" for k, v in sorted(answer_distribution.items())])
+                _log_step(f"LLM_BATCH_{batch_idx}", t_total,
+                          api=round(t_api, 3), parse=round(t_parse, 3),
+                          samples=sample_count, success=success_count, fail=fail_count)
                 print(f"[LLM_BATCH_{batch_idx}] ✅ 解析成功 - API耗时: {t_api:.2f}s, 解析耗时: {t_parse:.3f}s, 总耗时: {t_total:.2f}s", flush=True)
                 print(f"[LLM_BATCH_{batch_idx}] 📊 统计: 成功 {success_count}/{sample_count}, 失败 {fail_count}, 类别分布: {dist_str}", flush=True)
             else:
+                _log_step(f"LLM_BATCH_{batch_idx}_FAIL", t_total,
+                          api=round(t_api, 3), parse=round(t_parse, 3),
+                          samples=sample_count, success=0, fail=fail_count)
                 print(f"[LLM_BATCH_{batch_idx}] ❌ 解析失败 - API耗时: {t_api:.2f}s, 解析耗时: {t_parse:.3f}s, 总耗时: {t_total:.2f}s", flush=True)
                 print(f"[LLM_BATCH_{batch_idx}] 📊 统计: 成功 {success_count}/{sample_count}, 失败 {fail_count}", flush=True)
 
@@ -998,7 +1406,7 @@ def classify_by_llm_batch(samples: List[Tuple[str, str, Optional[Dict[str, Any]]
 
 
 # ---------------------------------------------------------------------------
-# Multilingual model fallback classifier
+# Multilingual models fallback classifier
 # Model: xlm-roberta-base (supports 100+ languages)
 # First run: downloads from HuggingFace Hub
 # Subsequent runs: loads from local cache
@@ -1023,7 +1431,7 @@ class MultilingualClassifier:
         self.cache_dir = Path(cache_dir or os.environ.get(
             self.CACHE_DIR_ENV, self.DEFAULT_CACHE_DIR
         ))
-        # ONNX 模型路径
+        # ONNX 模型路径（硬编码，不从 config.json 读取模型地址）
         self.onnx_path = self.cache_dir / "model_int8.onnx"
         # Tokenizer 也可以从同一目录加载
         self.tokenizer_path = self.cache_dir
@@ -1035,11 +1443,20 @@ class MultilingualClassifier:
         self.session = None
         self.tokenizer = None
         self.input_names = None
+        # 推理超参数（默认值，会在 load() 中从 config.json 覆盖）
+        self.temperature = 1.0
+        self.max_length = 512
         self._loaded = False
 
     def load(self) -> bool:
         if self._loaded:
             return True
+
+        # 懒加载 ML 库（onnxruntime + transformers + numpy）
+        # 纯 LLM 模式下永不调用此方法，库不会被加载
+        if not _lazy_import_ml_libs():
+            print(f"[MODEL] ML 库加载失败（onnxruntime 或 transformers 缺失）", flush=True)
+            return False
 
         try:
             # 检查 ONNX Runtime 是否可用
@@ -1053,10 +1470,35 @@ class MultilingualClassifier:
 
             # 检查模型文件是否存在
             if not self.onnx_path.exists():
-                print(f"[MODEL] ONNX model not found at {self.onnx_path}", flush=True)
+                print(f"[MODEL] ONNX models not found at {self.onnx_path}", flush=True)
                 return False
 
-            _verbose_log(f"[MODEL] Loading ONNX model from {self.onnx_path}")
+            # 读取 config.json（仅训练超参，不读模型地址）
+            # 模型路径已硬编码为 cache_dir / "model_int8.onnx"
+            config_file = self.cache_dir / "config.json"
+            saved_config: Dict[str, Any] = {}
+            if config_file.exists():
+                try:
+                    with open(config_file, encoding="utf-8") as f:
+                        saved_config = json.load(f)
+                    _verbose_log(f"[MODEL] Loaded config from {config_file}")
+                except Exception as e:
+                    _verbose_log(f"[MODEL] Failed to read config.json: {e}, using defaults")
+
+            # 推理超参：环境变量 > config.json > 默认值
+            self.temperature = float(
+                os.environ.get("MODEL_TEMPERATURE")
+                or saved_config.get("temperature")
+                or 1.0
+            )
+            self.max_length = int(
+                os.environ.get("MODEL_MAX_LENGTH")
+                or saved_config.get("max_length")
+                or 512
+            )
+            _verbose_log(f"[MODEL] temperature={self.temperature}, max_length={self.max_length}")
+
+            _verbose_log(f"[MODEL] Loading ONNX models from {self.onnx_path}")
 
             # 创建 ONNX Runtime 推理会话
             try:
@@ -1089,7 +1531,7 @@ class MultilingualClassifier:
                 return False
 
             self._loaded = True
-            _verbose_log(f"[MODEL] ONNX model loaded successfully")
+            _verbose_log(f"[MODEL] ONNX models loaded successfully")
             return True
 
         except Exception as exc:
@@ -1117,7 +1559,7 @@ class MultilingualClassifier:
                 text,
                 return_tensors="np",
                 truncation=True,
-                max_length=512,
+                max_length=self.max_length,
                 padding=True,
             )
 
@@ -1125,31 +1567,33 @@ class MultilingualClassifier:
             feeds = {k: v.astype(np.int64) for k, v in enc.items() if k in self.input_names}
             logits = self.session.run(["logits"], feeds)[0]
 
-            # 单标签分类：取最大概率的类别
-            probs = 1 / (1 + np.exp(-logits[0]))  # sigmoid
+            # 单标签推理（完全对齐 predict(1).py build_result_df）
+            # 温度校准 softmax：只缩放分数，不改 argmax
+            #   T<1 让分布更尖锐，T>1 让分布更平
+            probs = _softmax_np(logits[0] / self.temperature)
             pred_id = int(np.argmax(probs))
-            confidence = float(probs[pred_id])
 
-            # 计算歧义程度：最高和第二高置信度的差值
-            sorted_indices = np.argsort(probs)[::-1]  # 降序排序
-            top1_idx = sorted_indices[0]
-            top2_idx = sorted_indices[1]
-            top1_conf = float(probs[top1_idx])
-            top2_conf = float(probs[top2_idx])
-            ambiguity_gap = top1_conf - top2_conf  # 差值越小，越有歧义
+            # 排序取 top1 / top2（predict(1).py 风格：升序 sort，取 [-1] 和 [-2]）
+            sorted_probs = np.sort(probs)
+            top1_conf = float(sorted_probs[-1])
+            top2_conf = float(sorted_probs[-2]) if len(sorted_probs) > 1 else 0.0
+            margin = top1_conf - top2_conf  # margin 越小越有歧义
+            confidence = top1_conf
 
             t_total = time.time() - t_start
             if t_total > 0.1:
                 _verbose_log(f"[MODEL_INFER_{idx}] 文本长度: {text_len}, 总计: {t_total:.3f}s")
 
             if 0 <= pred_id < len(self.label_map):
-                # 返回更多信息用于歧义检测
+                # 返回结果（字段对齐 predict(1).py）
                 return {
                     "answer": self.label_map[pred_id],
-                    "confidence": confidence,
+                    "confidence": confidence,         # 校准后 top1
+                    "margin": margin,                 # top1 - top2（主判断阈值）
+                    "top1_conf": top1_conf,
                     "top2_conf": top2_conf,
-                    "ambiguity_gap": ambiguity_gap,
-                    "probs": {str(i+1): float(probs[i]) for i in range(len(probs))}  # 所有标签置信度
+                    "ambiguity_gap": margin,          # 兼容旧字段
+                    "probs": {str(i+1): float(probs[i]) for i in range(len(probs))}
                 }
             return None
         except Exception as exc:
@@ -1167,13 +1611,13 @@ def _get_multilingual_classifier() -> MultilingualClassifier:
     return _BERT_CLASSIFIER
 
 
-# Keep old class name for backward compatibility (updated to use multilingual model)
+# Keep old class name for backward compatibility (updated to use multilingual models)
 def _get_bert_classifier() -> MultilingualClassifier:
     return _get_multilingual_classifier()
 
 
 def classify_by_model(text: str, idx: int = 0) -> Optional[Dict[str, Any]]:
-    """Multilingual model classifier (supports 100+ languages).
+    """Multilingual models classifier (supports 100+ languages).
 
     Args:
         text: 待预测文本
@@ -1182,6 +1626,10 @@ def classify_by_model(text: str, idx: int = 0) -> Optional[Dict[str, Any]]:
     Returns:
         {"answer": str, "confidence": float} 或 None
     """
+    if IS_PURE_LLM_MODE:
+        # 纯LLM模式：不加载小模型，不进行推理
+        return None
+
     return _get_multilingual_classifier().predict(text, idx)
 
 
@@ -1199,9 +1647,22 @@ def predict(sample: Dict[str, Any], attachment_paths: List[Path]) -> str:
       3. LLM API (fallback for low confidence)
       4. Rule-based (last resort)
       5. Default → "3" (社会稳定)
+
+    Pipeline mode (env: FRAUD_PIPELINE_MODE):
+      - "full"     : 默认完整流水线（如上 1→2→3→4→5）
+      - "llm_only" : 纯LLM模式，直接走第3步，LLM失败兜底"3"
     """
     question = str(sample.get("question") or "")
+    sample_id = str(sample.get("sampleId", "001"))
     if not question.strip():
+        return "3"
+
+    # ═══════ 纯LLM模式：跳过小模型/关键词/规则，直接调LLM ═══════
+    if IS_PURE_LLM_MODE:
+        if FRAUD_ENABLE_LLM:
+            llm_label = classify_by_llm(question, sample_id, None)
+            if llm_label:
+                return llm_label["answer"]
         return "3"
 
     # ── Stage 1: Rule-based fast path (前置过滤) ──
@@ -1220,23 +1681,30 @@ def predict(sample: Dict[str, Any], attachment_paths: List[Path]) -> str:
         model_label = classify_by_model(question, 0)
         if model_label:
             confidence = model_label.get("confidence", 0.0)
-            ambiguity_gap = model_label.get("ambiguity_gap", 1.0)
-            # 置信度>=0.9且无明显歧义（或歧义复核未启用），直接返回
-            if confidence >= 0.9 and (ambiguity_gap >= AMBIGUITY_GAP_THRESHOLD or not FRAUD_ENABLE_AMBIGUITY_REVIEW):
-                return model_label["answer"]
-            # 置信度低 或（歧义复核启用且有歧义），进入LLM复核流程
-            reason = "low conf" if confidence < 0.9 else f"ambiguous (gap={ambiguity_gap:.2f})"
-            _verbose_log(f"[MODEL] sampleId={sample_id} conf={confidence:.2f} gap={ambiguity_gap:.2f}, need LLM review ({reason})")
+            margin = model_label.get("margin", 0.0)
+            model_answer = model_label["answer"]
+            # 获取该分类的 margin 阈值（参考 predict(1).py）
+            margin_threshold = MODEL_MARGIN_THRESHOLDS.get(model_answer, 0.3)
+
+            # margin 满足阈值且无明显歧义（或歧义复核未启用）时，进行关键词匹配
+            # 与 predict_batch 行为对齐：margin + 关键词双重确认才直接返回，否则送 LLM
+            if margin >= margin_threshold and (margin >= AMBIGUITY_GAP_THRESHOLD or not FRAUD_ENABLE_AMBIGUITY_REVIEW):
+                keyword_matched = _match_category_keywords(question, int(model_answer))
+                if keyword_matched:
+                    return model_answer
+            # margin 低 / 关键词不匹配 / 歧义，进入LLM复核流程
+            reason = "low margin" if margin < margin_threshold else f"ambiguous (margin={margin:.4f})"
+            _verbose_log(f"[MODEL] sampleId={sample_id} margin={margin:.4f} (conf={confidence:.4f}) threshold={margin_threshold:.2f}, need LLM review ({reason})")
 
     # ── Stage 3: LLM API (复核) ──
     if FRAUD_ENABLE_LLM:
         sample_id = str(sample.get("sampleId", "001"))
         llm_label = classify_by_llm(question, sample_id, model_label)
         if llm_label:
-            return llm_label
+            return llm_label["answer"]
         # LLM失败，使用小模型结果（即使置信度<0.9）
         if model_label:
-            _verbose_log(f"[LLM] sampleId={sample_id} LLM failed, use model result (confidence={model_label.get('confidence', 0.0):.2f})")
+            _verbose_log(f"[LLM] sampleId={sample_id} LLM failed, use models result (confidence={model_label.get('confidence', 0.0):.2f})")
             return model_label["answer"]
 
     # ── Stage 4: 小模型兜底（如果存在） ──
@@ -1268,21 +1736,38 @@ def predict_batch(batch: List[Dict[str, Any]], result_path: Optional[str] = None
     - 内存可控，处理完一个写一个
     """
     if not batch:
+        # 空数据集也要保证有输出文件
+        # ★ 修复：不再调 stop()，由 main.py 的 try/finally 统一收尾
+        if result_path:
+            result_writer = ResultWriter.get_instance()
+            result_writer.start(result_path, attempt_id)
         return []
 
-    LLM_BATCH_SIZE = int(os.environ.get("LLM_BATCH_SIZE_INNER", "8"))  # LLM每批8条
+    LLM_BATCH_SIZE = int(os.environ.get("LLM_BATCH_SIZE_INNER", "10"))  # LLM每批10条
 
     # 提取所有样本数据
+    # 兼容两种输入：
+    #   1) [{"sample": {"sampleId": "...", "question": "..."}}, ...]
+    #   2) [{"sampleId": "...", "question": "..."}, ...]
+    # 原逻辑直接 item["sample"]，当评测方传入第二种格式时会 KeyError，
+    # 导致后续结果文件无法生成或样本数变少。
     samples_data = []
+    seen_sample_ids = set()
     for i, item in enumerate(batch):
-        sample = item["sample"]
-        sample_id = str(sample.get("sampleId", "001"))
-        question = str(sample.get("question") or "")
+        sample = item.get("sample", item) if isinstance(item, dict) else {}
+        sample_id = str(sample.get("sampleId") or sample.get("id") or f"{i + 1:03d}")
+        # 防御重复 sampleId：正式结果按 sampleId 去重，重复 ID 会造成结果数量变少。
+        # 这里保留原 ID 的可读性，同时附加序号保证唯一。
+        if sample_id in seen_sample_ids:
+            sample_id = f"{sample_id}__dup{i + 1}"
+        seen_sample_ids.add(sample_id)
+        question = str(sample.get("question") or sample.get("text") or "")
         samples_data.append({
             "idx": i,
             "sample_id": sample_id,
             "question": question,
-            "item": item
+            "item": item,
+            "sample": sample,
         })
 
     # 初始化结果写入器（线程安全队列）
@@ -1294,8 +1779,22 @@ def predict_batch(batch: List[Dict[str, Any]], result_path: Optional[str] = None
         # 如果没有result_path，使用旧的同步方式（向后兼容）
         all_completed_results = []
 
-    def _add_completed_result(sample_result: Dict[str, Any]):
-        """添加已完成的结果（线程安全）"""
+    # 重置本次批次的结果来源统计（避免累计上次数据）
+    global _RESULT_SOURCE_STATS
+    _RESULT_SOURCE_STATS = {k: 0 for k in _RESULT_SOURCE_STATS}
+
+    def _add_completed_result(sample_result: Dict[str, Any], source: str = "unknown"):
+        """添加已完成的结果（线程安全）
+
+        Args:
+            sample_result: 包含 sampleId 和 answer 的结果字典
+            source: 结果来源（small_model/keyword/llm/rule/default），用于统计
+        """
+        # 统计各来源结果数
+        _RESULT_SOURCE_STATS["total"] += 1
+        _RESULT_SOURCE_STATS[source] = _RESULT_SOURCE_STATS.get(source, 0) + 1
+        _verbose_log(f"[SOURCE] sampleId={sample_result['sampleId']} 来源={source} answer={sample_result['answer']}")
+
         if result_path:
             # 使用线程安全队列写入
             sample_id = sample_result["sampleId"]
@@ -1313,104 +1812,117 @@ def predict_batch(batch: List[Dict[str, Any]], result_path: Optional[str] = None
     model_results = [None] * len(samples_data)
     llm_review_samples = []  # 需要LLM复核的样本
 
-    _verbose_log(f"[BATCH] 阶段1: 小模型推理 (并发数: {MODEL_CONCURRENCY}, 样本数: {len(samples_data)})")
+    # 纯LLM模式：跳过小模型，所有样本直接送LLM
+    if IS_PURE_LLM_MODE:
+        _verbose_log(f"[BATCH] 阶段1(纯LLM模式): 跳过小模型，全部 {len(samples_data)} 条样本直接进LLM队列")
+        for data in samples_data:
+            llm_review_samples.append({
+                "idx": data["idx"],
+                "sample_id": data["sample_id"],
+                "question": data["question"],
+                "model_result": None,
+            })
+        t_model_total_start = time.time()
+        t_model_total_end = time.time()
+    else:
+        _verbose_log(f"[BATCH] 阶段1: 小模型推理 (并发数: {MODEL_CONCURRENCY}, 样本数: {len(samples_data)})")
+        t_model_total_start = time.time()
 
-    t_model_total_start = time.time()
+        if FRAUD_ENABLE_MODEL:
+            with ThreadPoolExecutor(max_workers=MODEL_CONCURRENCY) as model_executor:
+                def _model_task(data):
+                    t_task_start = time.time()
+                    question = data["question"]
+                    result = classify_by_model(question, data["idx"])
+                    t_task_end = time.time()
+                    return data["idx"], data["sample_id"], question, result, t_task_end - t_task_start
 
-    if FRAUD_ENABLE_MODEL:
-        with ThreadPoolExecutor(max_workers=MODEL_CONCURRENCY) as model_executor:
-            def _model_task(data):
-                t_task_start = time.time()
-                question = data["question"]
-                result = classify_by_model(question, data["idx"])
-                t_task_end = time.time()
-                return data["idx"], data["sample_id"], question, result, t_task_end - t_task_start
+                model_futures = [model_executor.submit(_model_task, data) for data in samples_data]
 
-            model_futures = [model_executor.submit(_model_task, data) for data in samples_data]
+                for future in as_completed(model_futures):
+                    idx, sample_id, question, result, task_time = future.result()
+                    model_results[idx] = result
 
-            for future in as_completed(model_futures):
-                idx, sample_id, question, result, task_time = future.result()
-                model_results[idx] = result
+                    # 立即处理该样本结果
+                    if not question.strip():
+                        _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
+                        continue
 
-                # 立即处理该样本结果
-                if not question.strip():
-                    _add_completed_result({"sampleId": sample_id, "answer": "3"})
-                    continue
+                    # 规则快速路径
+                    if FRAUD_ENABLE_RULE_FAST_PATH:
+                        rule_label = classify_by_rules(question)
+                        if rule_label:
+                            kw_count = sum(1 for _, kws in RULE_PATTERNS
+                                           for kw in kws if kw in question or kw.lower() in question.lower())
+                            if kw_count >= 1:
+                                _add_completed_result({"sampleId": sample_id, "answer": rule_label}, source="rule")
+                                continue
 
-                # 规则快速路径
-                if FRAUD_ENABLE_RULE_FAST_PATH:
-                    rule_label = classify_by_rules(question)
-                    if rule_label:
-                        kw_count = sum(1 for _, kws in RULE_PATTERNS
-                                       for kw in kws if kw in question or kw.lower() in question.lower())
-                        if kw_count >= 1:
-                            _add_completed_result({"sampleId": sample_id, "answer": rule_label})
-                            continue
+                    # 小模型结果检查
+                    if result:
+                        confidence = result.get("confidence", 0.0)
+                        margin = result.get("margin", 0.0)  # top1 - top2，主判断阈值
+                        model_answer = result["answer"]
 
-                # 小模型结果检查
-                if result:
-                    confidence = result.get("confidence", 0.0)
-                    model_answer = result["answer"]
+                        # 获取该分类的 margin 阈值（参考 predict(1).py）
+                        margin_threshold = MODEL_MARGIN_THRESHOLDS.get(model_answer, 0.3)
 
-                    # 获取该分类的置信度阈值
-                    threshold = MODEL_CONFIDENCE_THRESHOLDS.get(model_answer, 0.9)
+                        # 检查 margin 是否满足该分类的阈值
+                        if margin >= margin_threshold:
+                            # margin 满足阈值，进行关键词匹配
+                            keyword_matched = False
+                            if FRAUD_ENABLE_KEYWORD_MATCH and model_answer:
+                                keyword_matched = _match_category_keywords(question, int(model_answer))
+                                if keyword_matched:
+                                    _verbose_log(f"[KEYWORD] sampleId={sample_id} 分类={model_answer} 关键词匹配成功，直接输出")
 
-                    # 检查置信度是否满足该分类的阈值
-                    if confidence >= threshold:
-                        # 置信度满足阈值，进行关键词匹配
-                        keyword_matched = False
-                        if FRAUD_ENABLE_KEYWORD_MATCH and model_answer:
-                            keyword_matched = _match_category_keywords(question, int(model_answer))
+                            # 判断逻辑：margin 满足 + 关键词匹配 -> 直接输出
                             if keyword_matched:
-                                _verbose_log(f"[KEYWORD] sampleId={sample_id} 分类={model_answer} 关键词匹配成功，直接输出")
-
-                        # 判断逻辑：置信度满足 + 关键词匹配 -> 直接输出
-                        if keyword_matched:
-                            _add_completed_result({"sampleId": sample_id, "answer": model_answer})
-                            _update_keyword_stats(True, True, True)  # 更新统计：小模型+关键词+直接输出
-                            _verbose_log(f"[MODEL] sampleId={sample_id} conf={confidence:.2f} >= {threshold:.2f} + keyword_match=True, use model result")
+                                _add_completed_result({"sampleId": sample_id, "answer": model_answer}, source="small_model")
+                                _update_keyword_stats(True, True, True)  # 更新统计：小模型+关键词+直接输出
+                                _verbose_log(f"[MODEL] sampleId={sample_id} margin={margin:.4f} >= {margin_threshold:.2f} (conf={confidence:.4f}) + keyword_match=True, use models result")
+                            else:
+                                # margin 满足但关键词不匹配，交给大模型
+                                llm_review_samples.append({
+                                    "idx": idx,
+                                    "sample_id": sample_id,
+                                    "question": question,
+                                    "model_result": result
+                                })
+                                _update_keyword_stats(True, False, False)  # 更新统计：小模型+关键词不匹配+需要LLM
+                                _verbose_log(f"[MODEL] sampleId={sample_id} margin={margin:.4f} >= {margin_threshold:.2f} (conf={confidence:.4f}) + keyword_match=False, need LLM review")
                         else:
-                            # 置信度满足但关键词不匹配，交给大模型
+                            # margin 不满足阈值，直接交给大模型（跳过关键词匹配）
                             llm_review_samples.append({
                                 "idx": idx,
                                 "sample_id": sample_id,
                                 "question": question,
                                 "model_result": result
                             })
-                            _update_keyword_stats(True, False, False)  # 更新统计：小模型+关键词不匹配+需要LLM
-                            _verbose_log(f"[MODEL] sampleId={sample_id} conf={confidence:.2f} >= {threshold:.2f} + keyword_match=False, need LLM review")
+                            _update_keyword_stats(True, False, False)  # 更新统计：小模型+margin不足+需要LLM
+                            _verbose_log(f"[MODEL] sampleId={sample_id} margin={margin:.4f} < {margin_threshold:.2f} (conf={confidence:.4f}), need LLM review")
                     else:
-                        # 置信度不满足阈值，直接交给大模型（跳过关键词匹配）
+                        # 小模型失败，需要LLM复核
                         llm_review_samples.append({
                             "idx": idx,
                             "sample_id": sample_id,
                             "question": question,
-                            "model_result": result
+                            "model_result": None
                         })
-                        _update_keyword_stats(True, False, False)  # 更新统计：小模型+置信度不足+需要LLM
-                        _verbose_log(f"[MODEL] sampleId={sample_id} conf={confidence:.2f} < {threshold:.2f}, need LLM review")
-                else:
-                    # 小模型失败，需要LLM复核
-                    llm_review_samples.append({
-                        "idx": idx,
-                        "sample_id": sample_id,
-                        "question": question,
-                        "model_result": None
-                    })
-                    _verbose_log(f"[MODEL] sampleId={sample_id} failed, need LLM review")
+                        _verbose_log(f"[MODEL] sampleId={sample_id} failed, need LLM review")
+        else:
+            # 小模型未启用，所有样本都需要LLM处理
+            for data in samples_data:
+                llm_review_samples.append({
+                    "idx": data["idx"],
+                    "sample_id": data["sample_id"],
+                    "question": data["question"],
+                    "model_result": None
+                })
 
-    else:
-        # 小模型未启用，所有样本都需要LLM处理
-        for data in samples_data:
-            llm_review_samples.append({
-                "idx": data["idx"],
-                "sample_id": data["sample_id"],
-                "question": data["question"],
-                "model_result": None
-            })
-
-    t_model_total_end = time.time()
-    _verbose_log(f"[BATCH] 阶段1完成 - 小模型推理耗时: {t_model_total_end - t_model_total_start:.2f}s, 需要LLM复核: {len(llm_review_samples)}样本")
+        t_model_total_end = time.time()
+        _log_step("BATCH_STAGE1_MODEL_INFER", t_model_total_end - t_model_total_start,
+                  total=len(samples_data), need_llm=len(llm_review_samples), concurrency=MODEL_CONCURRENCY)
 
     # ========================================
     # 阶段2: 并发使用LLM复核低置信度样本
@@ -1472,21 +1984,26 @@ def predict_batch(batch: List[Dict[str, Any]], result_path: Optional[str] = None
                                 # LLM有结果，使用LLM结果
                                 answer = llm_result["answer"]
                                 confidence = llm_result.get("confidence", 0.0)
-                                _add_completed_result({"sampleId": sample_id, "answer": answer})
+                                _add_completed_result({"sampleId": sample_id, "answer": answer}, source="llm")
                                 _verbose_log(f"[LLM] sampleId={sample_id} answer={answer} confidence={confidence:.2f}")
                             else:
-                                # LLM失败，先用关键词匹配所有分类，命中最多则使用，否则用小模型结果
-                                if model_result:
+                                # LLM失败
+                                if IS_PURE_LLM_MODE:
+                                    # 纯LLM模式：直接兜底"3"
+                                    _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
+                                    _verbose_log(f"[LLM] sampleId={sample_id} 纯LLM模式 LLM失败 → 兜底3")
+                                elif model_result:
+                                    # 完整模式：先用关键词匹配所有分类，命中最多则使用，否则用小模型结果
                                     keyword_best = _match_best_category_by_keywords(question)
                                     if keyword_best:
-                                        _add_completed_result({"sampleId": sample_id, "answer": keyword_best})
+                                        _add_completed_result({"sampleId": sample_id, "answer": keyword_best}, source="keyword")
                                         _verbose_log(f"[LLM] sampleId={sample_id} LLM failed, keyword best match category={keyword_best}")
                                     else:
-                                        _add_completed_result({"sampleId": sample_id, "answer": model_result["answer"]})
-                                        _verbose_log(f"[LLM] sampleId={sample_id} LLM failed, keyword no match, use model result (confidence={model_result.get('confidence', 0.0):.2f})")
+                                        _add_completed_result({"sampleId": sample_id, "answer": model_result["answer"]}, source="small_model")
+                                        _verbose_log(f"[LLM] sampleId={sample_id} LLM failed, keyword no match, use models result (confidence={model_result.get('confidence', 0.0):.2f})")
                                 else:
                                     # 小模型也无结果，最低兜底：默认分类3
-                                    _add_completed_result({"sampleId": sample_id, "answer": "3"})
+                                    _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
 
                     except Exception as exc:
                         print(f"[LLM_BATCH_{batch_idx}] 处理失败: {exc}", flush=True)
@@ -1496,20 +2013,26 @@ def predict_batch(batch: List[Dict[str, Any]], result_path: Optional[str] = None
                             question = data["question"]
                             model_result = data["model_result"]
 
-                            if model_result:
+                            if IS_PURE_LLM_MODE:
+                                # 纯LLM模式：直接兜底"3"
+                                _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
+                                _verbose_log(f"[LLM] sampleId={sample_id} 纯LLM模式 批次失败 → 兜底3")
+                            elif model_result:
                                 keyword_best = _match_best_category_by_keywords(question)
                                 if keyword_best:
-                                    _add_completed_result({"sampleId": sample_id, "answer": keyword_best})
+                                    _add_completed_result({"sampleId": sample_id, "answer": keyword_best}, source="keyword")
                                     _verbose_log(f"[LLM] sampleId={sample_id} batch failed, keyword best match category={keyword_best}")
                                 else:
-                                    _add_completed_result({"sampleId": sample_id, "answer": model_result["answer"]})
-                                    _verbose_log(f"[LLM] sampleId={sample_id} batch failed, keyword no match, use model result (confidence={model_result.get('confidence', 0.0):.2f})")
+                                    _add_completed_result({"sampleId": sample_id, "answer": model_result["answer"]}, source="small_model")
+                                    _verbose_log(f"[LLM] sampleId={sample_id} batch failed, keyword no match, use models result (confidence={model_result.get('confidence', 0.0):.2f})")
                             else:
                                 # 小模型也无结果，最低兜底：默认分类3
-                                _add_completed_result({"sampleId": sample_id, "answer": "3"})
+                                _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
 
         t_llm_total_end = time.time()
-        _verbose_log(f"[BATCH] 阶段2完成 - LLM复核耗时: {t_llm_total_end - t_llm_total_start:.2f}s")
+        _log_step("BATCH_STAGE2_LLM_REVIEW", t_llm_total_end - t_llm_total_start,
+                  reviewed=len(llm_review_samples), success=sum(1 for r in llm_results_map.values() if r is not None),
+                  concurrency=LLM_CONCURRENCY, batch_size=LLM_BATCH_SIZE)
 
     # ========================================
     # 阶段3: 处理未启用LLM时的结果
@@ -1520,18 +2043,36 @@ def predict_batch(batch: List[Dict[str, Any]], result_path: Optional[str] = None
             question = data["question"]
             model_result = data["model_result"]
 
-            # 尝试使用小模型结果
-            if model_result:
-                _add_completed_result({"sampleId": sample_id, "answer": model_result["answer"]})
+            if IS_PURE_LLM_MODE:
+                # 纯LLM模式：LLM未启用时直接兜底"3"
+                _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
+            elif model_result:
+                # 尝试使用小模型结果
+                _add_completed_result({"sampleId": sample_id, "answer": model_result["answer"]}, source="small_model")
             else:
                 # 小模型也无结果，最低兜底：默认分类3
-                _add_completed_result({"sampleId": sample_id, "answer": "3"})
+                _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
 
-    # 最终确认写入（已通过线程安全队列实时写入，这里只确保写入线程完成）
+    # 最终确认写入（已通过线程安全队列实时写入）
+    # ★ 修复：调用 stop() 让写入线程把所有结果刷盘（幂等，main.py finally 再调一次是 no-op）
     if result_path:
         _verbose_log(f"[BATCH] 等待写入线程完成所有写入操作...")
-        # 等待队列清空
-        time.sleep(1)  # 给写入线程一点时间处理剩余任务
+        result_writer.stop()
+
+        # 最终验证：读取 results 数组长度
+        try:
+            result_file = Path(result_path)
+            if result_file.exists():
+                with result_file.open("r", encoding="utf-8") as f:
+                    final_data = json.load(f)
+                final_count = len(final_data.get("results", []))
+                expected_count = len(samples_data)
+                if final_count < expected_count:
+                    print(f"[BATCH] ⚠️ 警告：文件只有 {final_count}/{expected_count} 条结果", flush=True)
+                else:
+                    print(f"[BATCH] ✅ 验证通过：文件包含 {final_count} 条结果", flush=True)
+        except Exception as e:
+            print(f"[BATCH] 验证结果文件失败: {e}", flush=True)
 
     # 构建返回结果列表（按原始顺序）
     results = [None] * len(samples_data)
@@ -1561,18 +2102,35 @@ def predict_batch(batch: List[Dict[str, Any]], result_path: Optional[str] = None
             "llm_result": llm_result["answer"] if llm_result else None,
             "llm_confidence": llm_result.get("confidence") if llm_result else None,
             "final_result": final_result,
-            "source": "llm" if llm_result else ("model" if model_result else "default")
+            "source": "llm" if llm_result else ("models" if model_result else "default")
         })
 
     global _COMPARISON_DATA
     _COMPARISON_DATA = comparison_data
 
-    # 输出统计
-    model_count = sum(1 for d in comparison_data if d["source"] == "model")
-    llm_count = sum(1 for d in comparison_data if d["source"] == "llm")
-    default_count = sum(1 for d in comparison_data if d["source"] == "default")
+    # 输出统计 - 基于 _RESULT_SOURCE_STATS 全局统计（更准确，包含关键词匹配/规则路径）
+    total = _RESULT_SOURCE_STATS["total"]
+    sm = _RESULT_SOURCE_STATS.get("small_model", 0)
+    kw = _RESULT_SOURCE_STATS.get("keyword", 0)
+    llm = _RESULT_SOURCE_STATS.get("llm", 0)
+    rl = _RESULT_SOURCE_STATS.get("rule", 0)
+    df = _RESULT_SOURCE_STATS.get("default", 0)
 
-    _verbose_log(f"[BATCH] 结果统计: 小模型={model_count}, LLM复核={llm_count}, 默认={default_count}")
+    # 计算占比
+    def _pct(n):
+        return f"{n/total*100:.1f}%" if total > 0 else "0.0%"
+
+    print("=" * 60, flush=True)
+    print(f"[STATS] 结果来源统计 (总计: {total})", flush=True)
+    print(f"[STATS]   小模型采纳: {sm:>4} ({_pct(sm)})", flush=True)
+    print(f"[STATS]   关键词匹配: {kw:>4} ({_pct(kw)})", flush=True)
+    print(f"[STATS]   大模型采纳: {llm:>4} ({_pct(llm)})", flush=True)
+    print(f"[STATS]   规则兜底:   {rl:>4} ({_pct(rl)})", flush=True)
+    print(f"[STATS]   默认值\"3\": {df:>4} ({_pct(df)})", flush=True)
+    print("=" * 60, flush=True)
+
+    # 兼容旧版统计日志
+    _verbose_log(f"[BATCH] 结果统计: 小模型={sm}, 关键词={kw}, LLM={llm}, 规则={rl}, 默认={df}")
 
     return results
 
@@ -1585,3 +2143,35 @@ def get_comparison_data() -> List[Dict[str, Any]]:
     """获取比对数据，用于结果分析"""
     global _COMPARISON_DATA
     return _COMPARISON_DATA
+
+
+# ---------------------------------------------------------------------------
+# 模块加载自检：确保所有被引用的常量都已定义（防止漏定义导致运行时报错）
+# ---------------------------------------------------------------------------
+_REQUIRED_GLOBALS = [
+    # 关键词匹配
+    "KEYWORDS_DIR", "FRAUD_ENABLE_KEYWORD_MATCH", "KEYWORD_MATCH_LENGTH_THRESHOLD",
+    # LLM 配置
+    "QWEN_API_BASE", "QWEN_API_KEY", "QWEN_MODEL",
+    "FRAUD_ENABLE_LLM", "LLM_TIMEOUT", "LLM_CONCURRENCY",
+    # 流水线模式
+    "FRAUD_PIPELINE_MODE", "IS_PURE_LLM_MODE",
+    # 小模型 / 规则
+    "FRAUD_ENABLE_MODEL", "FRAUD_ENABLE_RULES", "FRAUD_ENABLE_RULE_FAST_PATH",
+    "FRAUD_ENABLE_AMBIGUITY_REVIEW", "MODEL_CONCURRENCY", "MODEL_MARGIN_THRESHOLDS",
+    # 日志
+    "ENABLE_LOG",
+]
+
+
+def _self_check() -> None:
+    """模块加载时检查所有必需的常量是否已定义"""
+    missing = [name for name in _REQUIRED_GLOBALS if name not in globals()]
+    if missing:
+        raise RuntimeError(
+            f"[predictor.py] 模块自检失败：以下常量未定义: {missing}\n"
+            f"通常是某次编辑误删了定义行，请检查 predictor.py 顶部 imports 附近。"
+        )
+
+
+_self_check()

@@ -28,7 +28,7 @@ def quantize_model_fp16(model_path: str, output_path: str):
     tokenizer.save_pretrained(output_path)
     model_dir = Path(model_path)
     output_dir = Path(output_path)
-    for file in ["tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "sentencepiece.bpe.model"]:
+    for file in ["tokenizer.json", "tokenizer_config.json", "special_tokens_map.json", "sentencepiece.bpe.models"]:
         src = model_dir / file
         if src.exists():
             dst = output_dir / file
@@ -107,7 +107,7 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description="模型量化")
-    parser.add_argument("--model", type=str, default="models/finetuned", help="输入模型路径")
+    parser.add_argument("--models", type=str, default="models/finetuned", help="输入模型路径")
     parser.add_argument("--output", type=str, default="models/finetuned/quantized", help="输出模型路径")
     parser.add_argument("--method", type=str, default="fp16", choices=["fp16", "int8_dynamic", "int8_static"], help="量化方法")
     parser.add_argument("--calibrate", type=str, default="input/dataset.jsonl", help="校准数据文件（INT8静态量化需要）")

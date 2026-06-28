@@ -8,7 +8,7 @@
     # 训练模型（使用本地缓存）
     HF_HOME=C:/.cache python tools/train_multilingual_v2.py \
         --train tools/output/train_data_merged.jsonl \
-        --base-model xlm-roberta-base \
+        --base-models xlm-roberta-base \
         --output models/finetuned \
         --epochs 5 \
         --batch-size 16 \
@@ -413,7 +413,7 @@ def train(args):
     print("=" * 70)
 
     from safetensors.torch import load_file
-    model.load_state_dict(load_file(Path(args.output) / "model.safetensors"))
+    model.load_state_dict(load_file(Path(args.output) / "models.safetensors"))
     final_metrics = evaluate(model, val_loader, device)
 
     print(f"\n验证集准确率: {final_metrics['accuracy']:.4f}")
@@ -442,7 +442,7 @@ def main():
     parser.add_argument("--train", type=str, required=True, help="训练数据 JSONL 路径")
 
     # 模型参数
-    parser.add_argument("--base-model", type=str, default="xlm-roberta-base",
+    parser.add_argument("--base-models", type=str, default="xlm-roberta-base",
                         help="基础模型名称（默认: xlm-roberta-base）")
     parser.add_argument("--output", type=str, default="models/finetuned",
                         help="输出目录（默认: models/finetuned）")

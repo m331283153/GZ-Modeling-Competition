@@ -32,7 +32,7 @@ class KeywordMatcher:
 
     def load_keywords(self) -> None:
         """
-        加载所有关键词文件并构建自动机
+        加载所有关键词文件并构建全局AC自动机（一次性构建，一次性扫描）
         """
         # 获取所有 csv 文件并按数字排序
         files = sorted(self.keywords_dir.glob("*.csv"), key=lambda x: int(x.stem))
@@ -43,63 +43,112 @@ class KeywordMatcher:
             df = pd.read_csv(file, header=None, dtype=str, keep_default_na=False)
             keywords = df[0].astype(str).tolist()
 
-            # 为每个关键词添加到自动机
+            # 为每个关键词添加到自动机，value 存 (category_id, keyword)
+            # 这样一次扫描就能同时拿到分类ID和命中的关键词
+            cleaned = []
             for keyword in keywords:
                 keyword = keyword.strip()
                 if keyword and keyword not in self.category_map:
-                    # 存储分类ID作为值
-                    self.automaton.add_word(keyword, category_id)
+                    self.automaton.add_word(keyword, (category_id, keyword))
                     self.category_map[keyword] = str(category_id)
+                if keyword:
+                    cleaned.append(keyword)
+            self.category_keywords[category_id] = cleaned
 
-            # 存储分类名称映射（这里使用文件名或可自定义）
+            # 存储分类名称映射
             self.category_names[category_id] = f"category_{category_id}"
 
-        # 构建自动机
+        # 构建自动机（O(N) 构建失败指针）
         self.automaton.make_automaton()
         self.loaded = True
 
-        print(f"已加载 {len(files)} 个分类，共 {len(self.category_map)} 个关键词")
+        total = sum(len(v) for v in self.category_keywords.values())
+        print(f"已加载 {len(files)} 个分类，共 {total} 个关键词（全局AC自动机）")
 
     def load_category_keywords(self, category_id: int) -> ahocorasick.Automaton:
         """
-        加载单个分类的关键词并构建独立自动机
+        加载单个分类的关键词列表（仅用于兼容旧接口，实际匹配由全局自动机完成）
 
         Args:
             category_id: 分类ID
 
         Returns:
-            该分类的自动机
+            占位 True（兼容接口）
         """
-        # 如果已缓存，直接返回
-        if category_id in self.category_automatons:
-            return self.category_automatons[category_id]
+        # 触发全局加载
+        if not self.loaded:
+            self.load_keywords()
 
-        file_path = self.keywords_dir / f"{category_id}.csv"
-        if not file_path.exists():
-            print(f"[KEYWORD] 分类 {category_id} 的关键词文件不存在")
-            return None
+        if category_id not in self.category_keywords:
+            # 尝试单独加载该分类文件
+            file_path = self.keywords_dir / f"{category_id}.csv"
+            if not file_path.exists():
+                print(f"[KEYWORD] 分类 {category_id} 的关键词文件不存在")
+                return None
+            df = pd.read_csv(file_path, header=None, dtype=str, keep_default_na=False)
+            cleaned = []
+            for keyword in df[0].astype(str).tolist():
+                keyword = keyword.strip()
+                if keyword:
+                    cleaned.append(keyword)
+                    self.automaton.add_word(keyword, (category_id, keyword))
+            self.category_keywords[category_id] = cleaned
+            self.automaton.make_automaton()
+            self.category_names[category_id] = f"category_{category_id}"
 
-        automaton = ahocorasick.Automaton()
-        df = pd.read_csv(file_path, header=None, dtype=str, keep_default_na=False)
-        keywords = df[0].astype(str).tolist()
+        return True
 
-        cleaned_keywords = []
-        for keyword in keywords:
-            keyword = keyword.strip()
-            if keyword:
-                automaton.add_word(keyword, category_id)
-                cleaned_keywords.append(keyword)
+    def match_all(self, text: str) -> Dict[int, Dict[str, int]]:
+        """
+        【核心优化】使用全局AC自动机一次扫描，返回所有分类的命中统计
 
-        automaton.make_automaton()
-        self.category_automatons[category_id] = automaton
-        self.category_keywords[category_id] = cleaned_keywords
+        复杂度：O(text_length + 命中数)
 
-        print(f"[KEYWORD] 已加载分类 {category_id} 的 {len(cleaned_keywords)} 个关键词")
-        return automaton
+        Args:
+            text: 待匹配的文本
+
+        Returns:
+            {
+                category_id: {
+                    'long': 长关键词命中数（去重）,
+                    'short': 短关键词命中数（去重）,
+                    'total': 总命中数
+                },
+                ...
+            }
+            没有命中的分类不会出现在结果中
+        """
+        if not self.loaded:
+            self.load_keywords()
+
+        if not text:
+            return {}
+
+        threshold = self.length_threshold
+        # 用 set 去重（同一关键词多次匹配只算1次）
+        long_hits: Dict[int, set] = {}
+        short_hits: Dict[int, set] = {}
+
+        for end_idx, (cat_id, keyword) in self.automaton.iter(text):
+            if len(keyword) >= threshold:
+                bucket = long_hits
+            else:
+                bucket = short_hits
+            if cat_id not in bucket:
+                bucket[cat_id] = set()
+            bucket[cat_id].add(keyword)
+
+        # 合并结果
+        result = {}
+        for cat_id in set(list(long_hits.keys()) + list(short_hits.keys())):
+            l = len(long_hits.get(cat_id, set()))
+            s = len(short_hits.get(cat_id, set()))
+            result[cat_id] = {'long': l, 'short': s, 'total': l + s}
+        return result
 
     def match(self, text: str) -> List[Tuple[int, int, str]]:
         """
-        匹配文本中的关键词
+        匹配文本中的关键词（兼容旧接口）
 
         Args:
             text: 待匹配的文本
@@ -110,15 +159,17 @@ class KeywordMatcher:
         if not self.loaded:
             self.load_keywords()
 
-        return list(self.automaton.iter(text))
+        return [(end_idx, cat_id, keyword) for end_idx, (cat_id, keyword) in self.automaton.iter(text)]
 
     def match_category(self, text: str, category_id: int, length_threshold: Optional[int] = None) -> bool:
         """
-        匹配文本中是否包含指定分类的关键词
+        【优化版】使用全局AC自动机匹配指定分类
 
         匹配规则：
         - 关键词长度 >= 阈值：单个命中即算命中
         - 关键词长度 < 阈值：需要命中两个不同的关键词才算命中
+
+        复杂度：O(text_length + 命中数)
 
         Args:
             text: 待匹配的文本
@@ -128,28 +179,22 @@ class KeywordMatcher:
         Returns:
             是否匹配到该分类的关键词
         """
+        # 确保该分类已加载
         if category_id not in self.category_keywords:
             if self.load_category_keywords(category_id) is None:
                 return False
 
-        threshold = length_threshold if length_threshold is not None else self.length_threshold
-        keywords = self.category_keywords.get(category_id, [])
-        if not keywords:
+        stats = self.match_all(text)
+        cat_stats = stats.get(category_id)
+        if not cat_stats:
             return False
 
-        short_hit_count = 0  # 短关键词（长度<阈值）命中数
-
-        for keyword in keywords:
-            if keyword in text:
-                if len(keyword) >= threshold:
-                    # 长关键词命中1个即算命中
-                    return True
-                else:
-                    short_hit_count += 1
-                    if short_hit_count >= 2:
-                        # 短关键词命中2个即算命中
-                        return True
-
+        # 长关键词命中1个即算命中
+        if cat_stats['long'] >= 1:
+            return True
+        # 短关键词命中2个即算命中
+        if cat_stats['short'] >= 2:
+            return True
         return False
 
     def get_matched_keywords(self, text: str) -> List[str]:

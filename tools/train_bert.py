@@ -8,7 +8,7 @@
   # 再训练
   python tools/train_bert.py \
     --train train_data.jsonl \
-    --base-model hfl/rbt3 \
+    --base-models hfl/rbt3 \
     --output src/fallback_model/finetuned \
     --epochs 3
 """
@@ -74,7 +74,7 @@ class TextClassificationDataset(Dataset):
 def train(args):
     print(f"=== BERT Fine-tuning ===")
     print(f"  Train data: {args.train}")
-    print(f"  Base model: {args.base_model}")
+    print(f"  Base models: {args.base_model}")
     print(f"  Output: {args.output}")
     print(f"  Epochs: {args.epochs}")
     print(f"  Batch size: {args.batch_size}")
@@ -92,7 +92,7 @@ def train(args):
         dataset, batch_size=args.batch_size, shuffle=True
     )
 
-    # Load model
+    # Load models
     model = AutoModelForSequenceClassification.from_pretrained(
         args.base_model,
         num_labels=len(dataset.labels),
@@ -175,7 +175,7 @@ def train(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Fine-tune BERT for 7-class classification")
     parser.add_argument("--train", type=str, required=True, help="Training data JSONL")
-    parser.add_argument("--base-model", type=str, default="hfl/rbt3", help="Base model name")
+    parser.add_argument("--base-models", type=str, default="hfl/rbt3", help="Base models name")
     parser.add_argument("--output", type=str, default="src/fallback_model/finetuned",
                         help="Output directory")
     parser.add_argument("--epochs", type=int, default=3, help="Number of epochs")

@@ -58,10 +58,7 @@ def resolve_attachment_paths(sample: Dict[str, Any], input_dir: Path) -> List[Pa
 
 
 def resolve_result_path(task: Dict[str, Any]) -> Path:
-    explicit_result = os.environ.get("ARENA_RESULT")
-    if explicit_result:
-        return Path(explicit_result)
-
+    # 输出路径 = ARENA_OUTPUT_DIR + task.json.resultFileName
     output_dir = Path(os.environ.get("ARENA_OUTPUT_DIR", "/arena/output"))
     result_file_name = str(task.get("resultFileName") or "result.json").strip()
     if not result_file_name:
@@ -111,12 +108,13 @@ def main() -> int:
     try:
         if os.environ.get("FRAUD_ENABLE_MODEL", "1") == "1":
             load_start = time.time()
-            from predictor import _get_multilingual_classifier
+            from predictor import _get_multilingual_classifier, _log_step
             classifier = _get_multilingual_classifier()
             if classifier and not classifier._loaded:
                 classifier.load()
             model_load_time = time.time() - load_start
             if model_load_time > 0:
+                _log_step("MAIN_MODEL_LOAD", model_load_time, model="xlm-roberta-onnx")
                 print(f"[MAIN] 小模型加载耗时: {model_load_time:.2f}秒", flush=True)
     except Exception as e:
         print(f"[MAIN] Warning: 小模型加载失败: {e}", flush=True)
@@ -126,24 +124,37 @@ def main() -> int:
     try:
         if os.environ.get("FRAUD_ENABLE_KEYWORD_MATCH", "1") == "1":
             load_start = time.time()
-            from predictor import _get_keyword_matcher
+            from predictor import _get_keyword_matcher, _log_step
             matcher = _get_keyword_matcher()
             if matcher:
                 matcher.load_keywords()
             keyword_load_time = time.time() - load_start
             if keyword_load_time > 0:
+                _log_step("MAIN_KEYWORD_LOAD", keyword_load_time, dir=os.environ.get("KEYWORDS_DIR", "src/keyword"))
                 print(f"[MAIN] 关键词匹配器加载耗时: {keyword_load_time:.2f}秒", flush=True)
     except Exception as e:
         print(f"[MAIN] Warning: 关键词匹配器加载失败: {e}", flush=True)
 
     # 调用 predict_batch 处理所有数据（内部每批完成后增量写入）
+    # ★ 需求3：try/finally 保证 stop() 一定执行 → 写入线程一定 join() → 所有结果一定落盘
     print(f"[MAIN] 开始处理 {len(samples)} 条数据...", flush=True)
-    answers = predict_batch(samples, str(result_path), task.get("attemptId"))
+    from predictor import _log_step, ResultWriter
+    answers = None
+    try:
+        answers = predict_batch(samples, str(result_path), task.get("attemptId"))
+    finally:
+        # 异常路径也保证写入完成（join 内部无限等待）
+        ResultWriter.get_instance().stop()
 
     end_time = time.time()
     process_time = end_time - start_time
     total_time = process_time + model_load_time + keyword_load_time
 
+    _log_step("MAIN_TOTAL", total_time,
+              samples=len(answers) if answers else 0,
+              model_load=round(model_load_time, 3),
+              keyword_load=round(keyword_load_time, 3),
+              process=round(process_time, 3))
     print(f"wrote result: {result_path}")
     print(f"处理完成！")
     print(f"  处理数据: {len(answers)} 条")

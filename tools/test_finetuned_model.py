@@ -23,8 +23,8 @@ def load_finetuned_model(model_path: str = "models/fallback_model/finetuned"):
     """加载训练好的微调模型"""
     model_path = Path(model_path)
 
-    if not (model_path / "model.safetensors").exists():
-        print(f"[ERROR] 模型文件不存在: {model_path / 'model.safetensors'}")
+    if not (model_path / "models.safetensors").exists():
+        print(f"[ERROR] 模型文件不存在: {model_path / 'models.safetensors'}")
         return None, None
 
     print(f"加载模型: {model_path}")
@@ -47,7 +47,7 @@ def load_finetuned_model(model_path: str = "models/fallback_model/finetuned"):
     )
 
     # 加载 safetensors 权重
-    state_dict = load_file(model_path / "model.safetensors")
+    state_dict = load_file(model_path / "models.safetensors")
     model.load_state_dict(state_dict)
     model.eval()
 
