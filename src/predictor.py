@@ -24,7 +24,8 @@ import threading
 import time
 import queue
 import logging
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections import deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -269,10 +270,66 @@ LLM_TIMEOUT_RETRY = int(os.environ.get("LLM_TIMEOUT_RETRY", "180"))  # 重试请
 # 重试退避：指数退避基数（秒），实际间隔 = base * 2^(attempt-1)
 # 例：base=1 → 第一次失败等 1s 重试，第二次失败等 2s 重试
 LLM_RETRY_BACKOFF_BASE = float(os.environ.get("LLM_RETRY_BACKOFF_BASE", "1.0"))
-# 并发数配置：以15并发为基准
-LLM_MIN_CONCURRENCY = int(os.environ.get("LLM_MIN_CONCURRENCY", "15"))
-LLM_MAX_CONCURRENCY = int(os.environ.get("LLM_MAX_CONCURRENCY", "15"))
-LLM_CONCURRENCY = int(os.environ.get("LLM_CONCURRENCY", "15"))
+# LLM 批处理和自适应并发配置。
+# 维护提示：
+# - batch_size 控制一次请求塞多少条样本；解析失败/超时时会自动拆半，避免大包反复失败。
+# - concurrency 控制同时飞出去多少个 LLM 请求；先从 initial 开始，成功后慢慢升，失败/变慢后降。
+# - 这组默认值来自真实压测：20 起步、最多 30、变慢回退到 28 左右时稳定且没有 502。
+# 兼容旧环境变量：LLM_BATCH_SIZE_INNER 仍可作为 LLM_BATCH_SIZE 使用。
+LLM_BATCH_SIZE = max(
+    1,
+    int(os.environ.get("LLM_BATCH_SIZE", os.environ.get("LLM_BATCH_SIZE_INNER", "40")))
+)
+# batch 拆半时的最小值，防止一直拆到 0。
+LLM_BATCH_SIZE_MIN = max(1, int(os.environ.get("LLM_BATCH_SIZE_MIN", "1")))
+LLM_BATCH_SIZE = max(LLM_BATCH_SIZE, LLM_BATCH_SIZE_MIN)
+
+# 并发下限：连续传输失败时最多降到这里，避免完全串行导致跑太久。
+# 兼容旧环境变量：LLM_MIN_CONCURRENCY。
+LLM_CONCURRENCY_MIN = max(
+    1,
+    int(os.environ.get("LLM_CONCURRENCY_MIN", os.environ.get("LLM_MIN_CONCURRENCY", "5")))
+)
+# 并发上限：连续成功时最多升到这里，避免把服务端压出 502。
+# 兼容旧环境变量：LLM_MAX_CONCURRENCY。
+LLM_CONCURRENCY_MAX = max(
+    LLM_CONCURRENCY_MIN,
+    int(os.environ.get("LLM_CONCURRENCY_MAX", os.environ.get("LLM_MAX_CONCURRENCY", "30")))
+)
+# 初始并发：第一波请求的并发数；兼容旧环境变量 LLM_CONCURRENCY。
+LLM_CONCURRENCY_INITIAL = int(os.environ.get("LLM_CONCURRENCY_INITIAL", os.environ.get("LLM_CONCURRENCY", "20")))
+LLM_CONCURRENCY_INITIAL = min(max(LLM_CONCURRENCY_INITIAL, LLM_CONCURRENCY_MIN), LLM_CONCURRENCY_MAX)
+
+# 连续成功达到阈值：并发 +1。
+LLM_SCALE_UP_SUCCESS_THRESHOLD = max(1, int(os.environ.get("LLM_SCALE_UP_SUCCESS_THRESHOLD", "2")))
+# 连续失败达到阈值：停止继续加并发；如果是超时/连接失败，还会按规则降并发。
+LLM_SCALE_FAILURE_THRESHOLD = max(1, int(os.environ.get("LLM_SCALE_FAILURE_THRESHOLD", "2")))
+# 延迟保护：成功请求也可能越来越慢，连续明显变慢时暂停继续升并发。
+# 用最近 N 个成功请求的平均耗时做判断，避免单个慢请求误伤。
+LLM_SCALE_UP_PAUSE_LATENCY_WINDOW = max(
+    2,
+    int(os.environ.get("LLM_SCALE_UP_PAUSE_LATENCY_WINDOW", "10"))
+)
+# 连续多少个窗口变差后，触发“停止升并发”。
+LLM_SCALE_UP_PAUSE_LATENCY_WORSE_THRESHOLD = max(
+    1,
+    int(os.environ.get("LLM_SCALE_UP_PAUSE_LATENCY_WORSE_THRESHOLD", "2"))
+)
+# 当前窗口平均耗时超过历史最好窗口多少倍，算“明显变差”。
+LLM_SCALE_UP_PAUSE_LATENCY_WORSE_RATIO = max(
+    1.0,
+    float(os.environ.get("LLM_SCALE_UP_PAUSE_LATENCY_WORSE_RATIO", "1.15"))
+)
+# 连续变慢时不只是暂停升并发，还主动退一段，避免继续卡在长尾区。
+LLM_SCALE_UP_PAUSE_CONCURRENCY_DROP = max(
+    0,
+    int(os.environ.get("LLM_SCALE_UP_PAUSE_CONCURRENCY_DROP", "2"))
+)
+
+# 旧变量名保留为别名，避免其他脚本还在读取。
+LLM_CONCURRENCY = LLM_CONCURRENCY_INITIAL
+LLM_MIN_CONCURRENCY = LLM_CONCURRENCY_MIN
+LLM_MAX_CONCURRENCY = LLM_CONCURRENCY_MAX
 MODEL_CONCURRENCY = int(os.environ.get("MODEL_CONCURRENCY", "12"))
 
 # 各分类的 margin 阈值（参考 predict(1).py）
@@ -906,6 +963,15 @@ def _get_llm_client():
     return _LLM_CLIENT
 
 
+def _mask_api_key(api_key: str) -> str:
+    """日志只展示少量前后缀，避免压测日志泄露完整 key。"""
+    if not api_key:
+        return ""
+    if len(api_key) <= 8:
+        return "***"
+    return f"{api_key[:4]}***{api_key[-4:]}"
+
+
 def _build_llm_prompt(question: str, sample_id: str = "001", model_result: Optional[Dict[str, Any]] = None) -> str:
     """构建单样本LLM提示词（使用批处理模板）"""
     # 构建单样本的samples_text格式
@@ -962,7 +1028,7 @@ def classify_by_llm(question: str, sample_id: str = "001", model_result: Optiona
     for attempt in range(max_retries + 1):  # 初次 + max_retries 次重试
         try:
             client = _get_llm_client()
-            print(f"[LLM] 调用大模型 - URL: {QWEN_API_BASE}, API-Key: {QWEN_API_KEY}, 模型: {QWEN_MODEL}", flush=True)
+            print(f"[LLM] 调用大模型 - URL: {QWEN_API_BASE}, API-Key: {_mask_api_key(QWEN_API_KEY)}, 模型: {QWEN_MODEL}", flush=True)
             print(f"[LLM] 连接状态: 开始连接 API 端点...", flush=True)
 
             t_request_start = time.time()
@@ -1277,7 +1343,115 @@ def _parse_batch_llm_response(response_text: str, expected_sample_ids: List[str]
     return results
 
 
-def classify_by_llm_batch(samples: List[Tuple[str, str, Optional[Dict[str, Any]]]], batch_idx: int = 0) -> List[Optional[Dict[str, Any]]]:
+def _build_llm_batch_result(
+    status: str,
+    results: List[Optional[Dict[str, Any]]],
+    elapsed: float,
+    error: str = "",
+) -> Dict[str, Any]:
+    """统一 LLM 批请求返回结构，调度层只看 status 即可决策。"""
+    return {
+        "status": status,
+        "results": results,
+        "elapsed": elapsed,
+        "error": error,
+    }
+
+
+class LLMAdaptiveState:
+    """维护 LLM 当前并发度。
+
+    规则保持直白：
+    - 连续成功 N 个请求：并发 +1，直到最大值。
+    - 连续失败 N 个请求：本轮停止继续加并发。
+    - 成功请求耗时连续明显变差：本轮暂停继续加并发，并把当前并发下调一档。
+    - 连续超时/连接失败 N 个请求：并发 -1，直到最小值。
+      降完后保留最近一次失败，这样连续失败流会持续往下减。
+    """
+
+    def __init__(self):
+        self.current = LLM_CONCURRENCY_INITIAL
+        self.success_streak = 0
+        self.failure_streak = 0
+        self.transport_failure_streak = 0
+        self.success_elapsed_window = deque(maxlen=LLM_SCALE_UP_PAUSE_LATENCY_WINDOW)
+        self.best_latency_window_avg: Optional[float] = None
+        self.latency_worse_streak = 0
+        self.scale_up_stopped = False
+
+    def on_success(self, elapsed: float) -> None:
+        self.failure_streak = 0
+        self.transport_failure_streak = 0
+
+        if self.scale_up_stopped:
+            return
+
+        # 延迟保护只影响“继续加并发”，不影响当前成功结果。
+        # 用最近一小段成功请求的平均耗时对比历史最好窗口，避免单个慢请求误伤。
+        if elapsed > 0:
+            self.success_elapsed_window.append(elapsed)
+            if len(self.success_elapsed_window) == LLM_SCALE_UP_PAUSE_LATENCY_WINDOW:
+                window_avg = sum(self.success_elapsed_window) / LLM_SCALE_UP_PAUSE_LATENCY_WINDOW
+                if self.best_latency_window_avg is None or window_avg < self.best_latency_window_avg:
+                    self.best_latency_window_avg = window_avg
+                    self.latency_worse_streak = 0
+                elif window_avg > self.best_latency_window_avg * LLM_SCALE_UP_PAUSE_LATENCY_WORSE_RATIO:
+                    self.latency_worse_streak += 1
+                else:
+                    self.latency_worse_streak = 0
+
+        if self.latency_worse_streak >= LLM_SCALE_UP_PAUSE_LATENCY_WORSE_THRESHOLD:
+            self.scale_up_stopped = True
+            old = self.current
+            if LLM_SCALE_UP_PAUSE_CONCURRENCY_DROP > 0:
+                self.current = max(
+                    LLM_CONCURRENCY_MIN,
+                    self.current - LLM_SCALE_UP_PAUSE_CONCURRENCY_DROP
+                )
+            _verbose_log(
+                f"[LLM_ADAPT] 最近成功请求平均耗时连续变差 {self.latency_worse_streak} 次，"
+                f"本轮暂停继续加并发，并发 {old} -> {self.current}"
+            )
+            return
+
+        self.success_streak += 1
+        if self.success_streak >= LLM_SCALE_UP_SUCCESS_THRESHOLD:
+            old = self.current
+            self.current = min(LLM_CONCURRENCY_MAX, self.current + 1)
+            self.success_streak = 0
+            if self.current != old:
+                _verbose_log(f"[LLM_ADAPT] 连续成功，提升并发 {old} -> {self.current}")
+
+    def on_failure(self, is_transport_failure: bool) -> None:
+        self.success_streak = 0
+        self.failure_streak += 1
+
+        if self.failure_streak >= LLM_SCALE_FAILURE_THRESHOLD and not self.scale_up_stopped:
+            self.scale_up_stopped = True
+            _verbose_log(f"[LLM_ADAPT] 连续失败 {self.failure_streak} 次，本轮停止继续加并发")
+
+        if is_transport_failure:
+            self.transport_failure_streak += 1
+            if self.transport_failure_streak >= LLM_SCALE_FAILURE_THRESHOLD:
+                old = self.current
+                self.current = max(LLM_CONCURRENCY_MIN, self.current - 1)
+                # 保留一次失败，连续失败时每新增一个失败都能继续触发降并发。
+                self.transport_failure_streak = LLM_SCALE_FAILURE_THRESHOLD - 1
+                if self.current != old:
+                    _verbose_log(f"[LLM_ADAPT] 连续传输失败，降低并发 {old} -> {self.current}")
+        else:
+            self.transport_failure_streak = 0
+
+
+def split_llm_batch(batch_data: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+    """失败 batch 拆半；拆到最小批次后交给兜底。"""
+    if len(batch_data) <= LLM_BATCH_SIZE_MIN:
+        return []
+    mid = max(1, len(batch_data) // 2)
+    return [batch_data[:mid], batch_data[mid:]]
+
+
+def classify_by_llm_batch(samples: List[Tuple[str, str, Optional[Dict[str, Any]]]], batch_idx: int = 0) -> Dict[str, Any]:
     """批处理LLM分类（不重试）
 
     Args:
@@ -1286,19 +1460,18 @@ def classify_by_llm_batch(samples: List[Tuple[str, str, Optional[Dict[str, Any]]
         batch_idx: 批次编号
 
     Returns:
-        [None或{"answer": str, "confidence": float, "batch_idx": int}, ...]
+        {"status": str, "results": [...], "elapsed": float, "error": str}
     """
+    t_start = time.time()
+
     if not QWEN_API_BASE or not QWEN_API_KEY:
         _verbose_log(f"[LLM_BATCH_{batch_idx}] 请求失败: 未配置API")
-        return [None] * len(samples)
+        return _build_llm_batch_result("connection_failed", [None] * len(samples), 0.0, "missing api config")
 
     max_retries = LLM_MAX_RETRIES  # 受 LLM_MAX_RETRIES 环境变量控制
     sample_count = len(samples)
 
     _verbose_log(f"[LLM_BATCH_{batch_idx}] 开始请求 (样本数: {sample_count})")
-
-    # 性能计时开始
-    t_start = time.time()
 
     for attempt in range(max_retries + 1):  # 初次 + max_retries 次重试
         try:
@@ -1307,7 +1480,7 @@ def classify_by_llm_batch(samples: List[Tuple[str, str, Optional[Dict[str, Any]]
             prompt = _build_llm_batch_prompt(samples)
             expected_sample_ids = [sid for sid, _, _ in samples]
 
-            print(f"[LLM_BATCH_{batch_idx}] 调用大模型 - URL: {QWEN_API_BASE}, API-Key: {QWEN_API_KEY}, 模型: {QWEN_MODEL}, 样本数: {sample_count}", flush=True)
+            print(f"[LLM_BATCH_{batch_idx}] 调用大模型 - URL: {QWEN_API_BASE}, API-Key: {_mask_api_key(QWEN_API_KEY)}, 模型: {QWEN_MODEL}, 样本数: {sample_count}", flush=True)
             print(f"[LLM_BATCH_{batch_idx}] 连接状态: 开始连接 API 端点...", flush=True)
 
             response = client.chat.completions.create(
@@ -1328,7 +1501,7 @@ def classify_by_llm_batch(samples: List[Tuple[str, str, Optional[Dict[str, Any]]
 
             if not response.choices or not response.choices[0]:
                 _verbose_log(f"[LLM_BATCH_{batch_idx}] 请求失败: 无响应内容")
-                return [None] * len(samples)
+                return _build_llm_batch_result("parse_failed", [None] * len(samples), time.time() - t_start, "empty response")
 
             message = response.choices[0].message
             answer_text = None
@@ -1347,7 +1520,7 @@ def classify_by_llm_batch(samples: List[Tuple[str, str, Optional[Dict[str, Any]]
 
             if not answer_text:
                 _verbose_log(f"[LLM_BATCH_{batch_idx}] 请求失败: 无法提取文本内容")
-                return [None] * len(samples)
+                return _build_llm_batch_result("parse_failed", [None] * len(samples), time.time() - t_start, "missing text content")
 
             print(f"[LLM_BATCH_{batch_idx}] 大模型响应: {answer_text}", flush=True)
 
@@ -1386,23 +1559,27 @@ def classify_by_llm_batch(samples: List[Tuple[str, str, Optional[Dict[str, Any]]
                 print(f"[LLM_BATCH_{batch_idx}] 📊 统计: 成功 {success_count}/{sample_count}, 失败 {fail_count}", flush=True)
 
             _verbose_log(f"[LLM_BATCH_{batch_idx}] 完成 - API耗时: {t_api:.2f}s, 解析耗时: {t_parse:.3f}s, 总耗时: {t_total:.2f}s")
-            return results
+            status = "success" if success_count == len(results) else "parse_failed"
+            return _build_llm_batch_result(status, results, t_total)
 
         except Exception as exc:
             error_msg = str(exc).lower()
+            status = "connection_failed"
 
             # 细分错误类型
             if "refused" in error_msg or "connection refused" in error_msg:
                 print(f"[LLM_BATCH_{batch_idx}] 连接状态: 连接被拒绝 - 端点不可达 ({QWEN_API_BASE})", flush=True)
             elif "timeout" in error_msg:
                 print(f"[LLM_BATCH_{batch_idx}] 连接状态: 连接超时 - 响应时间超过阈值", flush=True)
+                status = "timeout"
             elif "unreachable" in error_msg or "network" in error_msg:
                 print(f"[LLM_BATCH_{batch_idx}] 连接状态: 网络不可达 - 网络连接问题", flush=True)
             else:
                 print(f"[LLM_BATCH_{batch_idx}] 连接状态: 请求失败 - {exc}", flush=True)
             _verbose_log(f"[LLM_BATCH_{batch_idx}] 请求失败: {exc}")
+            return _build_llm_batch_result(status, [None] * len(samples), time.time() - t_start, str(exc))
 
-    return [None] * len(samples)
+    return _build_llm_batch_result("connection_failed", [None] * len(samples), time.time() - t_start, "unknown llm failure")
 
 
 # ---------------------------------------------------------------------------
@@ -1743,8 +1920,6 @@ def predict_batch(batch: List[Dict[str, Any]], result_path: Optional[str] = None
             result_writer.start(result_path, attempt_id)
         return []
 
-    LLM_BATCH_SIZE = int(os.environ.get("LLM_BATCH_SIZE_INNER", "10"))  # LLM每批10条
-
     # 提取所有样本数据
     # 兼容两种输入：
     #   1) [{"sample": {"sampleId": "...", "question": "..."}}, ...]
@@ -1805,6 +1980,27 @@ def predict_batch(batch: List[Dict[str, Any]], result_path: Optional[str] = None
         else:
             # 同步方式（向后兼容）
             all_completed_results.append(sample_result)
+
+    def _add_fallback_result(data: Dict[str, Any], reason: str):
+        """LLM 无可用结果时，按当前流水线模式选择兜底结果。"""
+        _LLM_STATS["fail_count"] += 1
+        sample_id = data["sample_id"]
+        question = data["question"]
+        model_result = data["model_result"]
+
+        if IS_PURE_LLM_MODE:
+            _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
+            _verbose_log(f"[LLM] sampleId={sample_id} 纯LLM模式 {reason} → 兜底3")
+        elif model_result:
+            keyword_best = _match_best_category_by_keywords(question)
+            if keyword_best:
+                _add_completed_result({"sampleId": sample_id, "answer": keyword_best}, source="keyword")
+                _verbose_log(f"[LLM] sampleId={sample_id} {reason}, keyword best match category={keyword_best}")
+            else:
+                _add_completed_result({"sampleId": sample_id, "answer": model_result["answer"]}, source="small_model")
+                _verbose_log(f"[LLM] sampleId={sample_id} {reason}, keyword no match, use model result (confidence={model_result.get('confidence', 0.0):.2f})")
+        else:
+            _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
 
     # ========================================
     # 阶段1: 并发使用小模型推理所有样本
@@ -1930,109 +2126,180 @@ def predict_batch(batch: List[Dict[str, Any]], result_path: Optional[str] = None
     llm_results_map = {}  # sample_id -> llm_result
 
     if llm_review_samples and FRAUD_ENABLE_LLM:
-        _verbose_log(f"[BATCH] 阶段2: LLM复核 (并发数: {LLM_CONCURRENCY}, 样本数: {len(llm_review_samples)})")
+        _verbose_log(
+            f"[BATCH] 阶段2: LLM复核 "
+            f"(初始并发: {LLM_CONCURRENCY_INITIAL}, 最大并发: {LLM_CONCURRENCY_MAX}, "
+            f"batch_size: {LLM_BATCH_SIZE}, 样本数: {len(llm_review_samples)})"
+        )
 
         t_llm_total_start = time.time()
 
-        # 将复核样本分成批次
-        llm_batches = []
-        for i in range(0, len(llm_review_samples), LLM_BATCH_SIZE):
-            llm_batches.append(llm_review_samples[i:i + LLM_BATCH_SIZE])
+        # 将复核样本分成批次。后续如果大 batch 解析不完整，会动态减半并重切待处理队列。
+        current_llm_batch_size = LLM_BATCH_SIZE
+        llm_batches = deque()
+        for i in range(0, len(llm_review_samples), current_llm_batch_size):
+            llm_batches.append(llm_review_samples[i:i + current_llm_batch_size])
 
         def _call_llm_for_batch(batch_data: List[Dict[str, Any]], batch_idx: int):
             """调用LLM处理一批复核样本"""
             samples = [(s["sample_id"], s["question"], s["model_result"]) for s in batch_data]
-            llm_batch_results = classify_by_llm_batch(samples, batch_idx)
+            llm_batch_response = classify_by_llm_batch(samples, batch_idx)
+            llm_batch_results = llm_batch_response.get("results", [])
 
             # 将结果映射回原样本
-            results = []
+            mapped_results = []
             for i, data in enumerate(batch_data):
                 result = llm_batch_results[i] if i < len(llm_batch_results) else None
-                results.append((data["sample_id"], result, data["question"], data["model_result"]))
-            return results
+                mapped_results.append((data, result))
 
-        # 并发调用LLM
-        current_batch_idx = 0
-        with ThreadPoolExecutor(max_workers=LLM_CONCURRENCY) as llm_executor:
-            submitted_futures = {}
-            completed_batches = 0
-            total_batches = len(llm_batches)
+            llm_batch_response["mapped_results"] = mapped_results
+            llm_batch_response["batch_idx"] = batch_idx
+            llm_batch_response["batch_size"] = len(batch_data)
+            return llm_batch_response
 
-            while completed_batches < total_batches:
-                # 提交新任务
-                while len(submitted_futures) < LLM_CONCURRENCY and current_batch_idx < total_batches:
-                    batch_idx, batch_data = current_batch_idx, llm_batches[current_batch_idx]
-                    _verbose_log(f"[LLM_BATCH_{batch_idx}] 开始处理 (批次 {batch_idx + 1}/{total_batches})")
-                    submitted_futures[llm_executor.submit(_call_llm_for_batch, batch_data, batch_idx)] = batch_idx
-                    current_batch_idx += 1
+        def _requeue_split_or_fallback(batch_data: List[Dict[str, Any]], reason: str):
+            """解析失败/超时时拆半重试；拆不了的样本进入兜底。"""
+            split_batches = split_llm_batch(batch_data)
+            if split_batches:
+                sizes = " + ".join(str(len(b)) for b in split_batches)
+                _verbose_log(f"[LLM_BATCH] {reason}, split {len(batch_data)} -> {sizes}")
+                for split_batch in reversed(split_batches):
+                    llm_batches.appendleft(split_batch)
+            else:
+                _verbose_log(f"[LLM_BATCH] {reason}, batch_size={len(batch_data)} 已到最小，进入兜底")
+                for data in batch_data:
+                    _add_fallback_result(data, reason)
 
-                # 等待任务完成
-                if submitted_futures:
-                    future = next(as_completed(submitted_futures))
-                    batch_idx = submitted_futures[future]
-                    del submitted_futures[future]
+        def _reduce_future_batch_size(reason: str, failed_batch_size: int):
+            """大 batch 解析不完整时，后续未提交的 batch 统一减半重切。"""
+            nonlocal current_llm_batch_size, llm_batches
+
+            if current_llm_batch_size <= LLM_BATCH_SIZE_MIN:
+                return
+            if failed_batch_size > current_llm_batch_size:
+                _verbose_log(
+                    f"[LLM_BATCH] {reason}, batch_size={failed_batch_size} 的降档已处理，"
+                    f"当前后续 batch_size={current_llm_batch_size}"
+                )
+                return
+
+            old_size = current_llm_batch_size
+            current_llm_batch_size = max(LLM_BATCH_SIZE_MIN, current_llm_batch_size // 2)
+            if current_llm_batch_size == old_size:
+                return
+
+            pending_samples = []
+            while llm_batches:
+                pending_samples.extend(llm_batches.popleft())
+
+            for i in range(0, len(pending_samples), current_llm_batch_size):
+                llm_batches.append(pending_samples[i:i + current_llm_batch_size])
+
+            _verbose_log(
+                f"[LLM_BATCH] {reason}, 后续 batch_size 降低 "
+                f"{old_size} -> {current_llm_batch_size}, 待处理样本={len(pending_samples)}"
+            )
+
+        # 线程池容量使用最大并发，实际提交窗口由 LLMAdaptiveState 动态控制。
+        adaptive_state = LLMAdaptiveState()
+        next_batch_idx = 0
+        completed_batches = 0
+
+        with ThreadPoolExecutor(max_workers=LLM_CONCURRENCY_MAX) as llm_executor:
+            running: Dict[Any, List[Dict[str, Any]]] = {}
+
+            while llm_batches or running:
+                while llm_batches and len(running) < adaptive_state.current:
+                    batch_data = llm_batches.popleft()
+                    batch_idx = next_batch_idx
+                    next_batch_idx += 1
+                    _verbose_log(
+                        f"[LLM_BATCH_{batch_idx}] 提交处理 "
+                        f"(batch_size={len(batch_data)}, 当前并发={adaptive_state.current}, 运行中={len(running) + 1})"
+                    )
+                    future = llm_executor.submit(_call_llm_for_batch, batch_data, batch_idx)
+                    running[future] = batch_data
+
+                if not running:
+                    continue
+
+                done_futures, _ = wait(running.keys(), return_when=FIRST_COMPLETED)
+
+                for future in done_futures:
+                    batch_data = running.pop(future)
                     completed_batches += 1
 
-                    # 处理批次结果
                     try:
-                        batch_result = future.result()
-                        for sample_id, llm_result, question, model_result in batch_result:
-                            llm_results_map[sample_id] = llm_result
-
-                            # 立即处理该样本结果
-                            if llm_result:
-                                # LLM有结果，使用LLM结果
-                                answer = llm_result["answer"]
-                                confidence = llm_result.get("confidence", 0.0)
-                                _add_completed_result({"sampleId": sample_id, "answer": answer}, source="llm")
-                                _verbose_log(f"[LLM] sampleId={sample_id} answer={answer} confidence={confidence:.2f}")
-                            else:
-                                # LLM失败
-                                if IS_PURE_LLM_MODE:
-                                    # 纯LLM模式：直接兜底"3"
-                                    _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
-                                    _verbose_log(f"[LLM] sampleId={sample_id} 纯LLM模式 LLM失败 → 兜底3")
-                                elif model_result:
-                                    # 完整模式：先用关键词匹配所有分类，命中最多则使用，否则用小模型结果
-                                    keyword_best = _match_best_category_by_keywords(question)
-                                    if keyword_best:
-                                        _add_completed_result({"sampleId": sample_id, "answer": keyword_best}, source="keyword")
-                                        _verbose_log(f"[LLM] sampleId={sample_id} LLM failed, keyword best match category={keyword_best}")
-                                    else:
-                                        _add_completed_result({"sampleId": sample_id, "answer": model_result["answer"]}, source="small_model")
-                                        _verbose_log(f"[LLM] sampleId={sample_id} LLM failed, keyword no match, use models result (confidence={model_result.get('confidence', 0.0):.2f})")
-                                else:
-                                    # 小模型也无结果，最低兜底：默认分类3
-                                    _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
-
+                        batch_response = future.result()
                     except Exception as exc:
-                        print(f"[LLM_BATCH_{batch_idx}] 处理失败: {exc}", flush=True)
-                        # 失败批次的样本走与大模型失败相同的兜底逻辑
-                        for data in llm_batches[batch_idx]:
-                            sample_id = data["sample_id"]
-                            question = data["question"]
-                            model_result = data["model_result"]
+                        print(f"[LLM_BATCH] 处理失败: {exc}", flush=True)
+                        adaptive_state.on_failure(is_transport_failure=True)
+                        for data in batch_data:
+                            _add_fallback_result(data, "batch exception")
+                        continue
 
-                            if IS_PURE_LLM_MODE:
-                                # 纯LLM模式：直接兜底"3"
-                                _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
-                                _verbose_log(f"[LLM] sampleId={sample_id} 纯LLM模式 批次失败 → 兜底3")
-                            elif model_result:
-                                keyword_best = _match_best_category_by_keywords(question)
-                                if keyword_best:
-                                    _add_completed_result({"sampleId": sample_id, "answer": keyword_best}, source="keyword")
-                                    _verbose_log(f"[LLM] sampleId={sample_id} batch failed, keyword best match category={keyword_best}")
-                                else:
-                                    _add_completed_result({"sampleId": sample_id, "answer": model_result["answer"]}, source="small_model")
-                                    _verbose_log(f"[LLM] sampleId={sample_id} batch failed, keyword no match, use models result (confidence={model_result.get('confidence', 0.0):.2f})")
-                            else:
-                                # 小模型也无结果，最低兜底：默认分类3
-                                _add_completed_result({"sampleId": sample_id, "answer": "3"}, source="default")
+                    status = batch_response.get("status", "connection_failed")
+                    mapped_results = batch_response.get("mapped_results", [])
+                    elapsed = batch_response.get("elapsed", 0.0)
+                    is_transport_failure = status in ("timeout", "connection_failed")
+
+                    if status == "success":
+                        adaptive_state.on_success(elapsed)
+                    else:
+                        adaptive_state.on_failure(is_transport_failure=is_transport_failure)
+
+                    _LLM_STATS["batch_count"] += 1
+                    _LLM_STATS["concurrency_sum"] += adaptive_state.current
+                    _LLM_STATS["batch_sizes"].append(batch_response.get("batch_size", len(batch_data)))
+
+                    failed_items = []
+                    for data, llm_result in mapped_results:
+                        sample_id = data["sample_id"]
+                        llm_results_map[sample_id] = llm_result
+
+                        if llm_result:
+                            answer = llm_result["answer"]
+                            confidence = llm_result.get("confidence", 0.0)
+                            _add_completed_result({"sampleId": sample_id, "answer": answer}, source="llm")
+                            _LLM_STATS["success_count"] += 1
+                            _verbose_log(f"[LLM] sampleId={sample_id} answer={answer} confidence={confidence:.2f}")
+                        else:
+                            failed_items.append(data)
+
+                    _verbose_log(
+                        f"[LLM_BATCH_{batch_response.get('batch_idx')}] 完成 "
+                        f"status={status}, elapsed={elapsed:.2f}s, "
+                        f"success={len(mapped_results) - len(failed_items)}, failed={len(failed_items)}, "
+                        f"current_concurrency={adaptive_state.current}"
+                    )
+
+                    if not failed_items:
+                        continue
+
+                    if status == "parse_failed":
+                        # JSON 解析失败/漏样本通常和 batch 内容量有关：当前失败项处理掉，后续 batch 降一档。
+                        _reduce_future_batch_size("parse_failed", len(batch_data))
+                        _requeue_split_or_fallback(failed_items, "parse_failed")
+                    elif status == "timeout":
+                        # 超时既说明 batch 可能过大，也说明服务压力可能偏高。
+                        _reduce_future_batch_size("timeout", len(batch_data))
+                        _requeue_split_or_fallback(failed_items, "timeout")
+                    else:
+                        # 连接失败一般不是 batch 大小导致，保持简单：直接走兜底。
+                        for data in failed_items:
+                            _add_fallback_result(data, status)
 
         t_llm_total_end = time.time()
+        _verbose_log(
+            f"[BATCH] 阶段2完成 - LLM复核耗时: {t_llm_total_end - t_llm_total_start:.2f}s, "
+            f"完成批次数: {completed_batches}, 最终并发: {adaptive_state.current}"
+        )
         _log_step("BATCH_STAGE2_LLM_REVIEW", t_llm_total_end - t_llm_total_start,
-                  reviewed=len(llm_review_samples), success=sum(1 for r in llm_results_map.values() if r is not None),
-                  concurrency=LLM_CONCURRENCY, batch_size=LLM_BATCH_SIZE)
+                  reviewed=len(llm_review_samples),
+                  success=sum(1 for r in llm_results_map.values() if r is not None),
+                  concurrency=adaptive_state.current,
+                  batch_size=LLM_BATCH_SIZE,
+                  completed_batches=completed_batches)
 
     # ========================================
     # 阶段3: 处理未启用LLM时的结果
